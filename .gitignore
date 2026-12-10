@@ -135,3 +135,6 @@ iOSInjectionProject/
 *.flac
 *.srt
 *.lrc
+
+# Sparkle 的 EdDSA 私鑰（generate_keys -x 匯出的檔案）
+sparkle_private_key

@@ -11,7 +11,7 @@ CaptionFitter 是原生 Swift／SwiftUI 的 macOS App：把使用者提供的逐
 這些是專案擁有者明確決定過的，不要自行更改：
 
 - **原生 Swift**。App 不引入 Python、Electron 或網頁介面。`website/` 的介紹網站是唯一例外，只用來發佈到 Cloudflare Workers，不進入 App。
-- **App 唯一的第三方依賴是 WhisperKit**。網站的 npm 套件列在 `website/package.json`。兩邊新增依賴前都要先徵求同意。
+- **App 的第三方依賴只有 WhisperKit（語音辨識）與 Sparkle（自動更新）**。網站的 npm 套件列在 `website/package.json`。兩邊新增依賴前都要先徵求同意。
 - **不用 XcodeGen、Tuist 等專案產生工具**，直接維護 `CaptionFitter.xcodeproj`。
 - **介面用詞是「逐字稿」與「字幕」**，不要寫「文稿」。「歌詞」只出現在「搜尋歌詞」這個來源選項，其他地方不強調歌曲。
 - **介面有英文與繁體中文，跟隨系統語言**。英文是原文（開發語言），繁體中文是翻譯；系統語言兩者都不是時顯示英文。不加 App 內的語言選單，使用者可在系統設定中為單一 App 指定語言。
@@ -30,13 +30,14 @@ CaptionFitter 是原生 Swift／SwiftUI 的 macOS App：把使用者提供的逐
 
 ```
 App/                        SwiftUI 介面（Xcode 的資料夾同步群組）
-  Models/                   AppModel（主視窗狀態）、ModelManager、FontCatalog、AlignmentLog、CoreMessages
+  Models/                   AppModel（主視窗狀態）、ModelManager、Updater、FontCatalog、AlignmentLog、CoreMessages
   Views/                    各面板、設定、輸出視窗、字型清單、播放快捷鍵
   Localizable.xcstrings     字串目錄：英文原文與繁體中文翻譯
 Packages/CaptionFitterCore/ 核心邏輯的 Swift Package，不依賴介面
   Sources/CaptionFitterCore/
   Sources/captionfitter-cli/ 命令列工具，用來不開 App 測試核心
   Tests/CaptionFitterCoreTests/CoreTests.swift
+Config/Info.plist           Sparkle 的設定（更新來源、公鑰、預設偏好），與自動產生的 Info.plist 合併
 CaptionFitter.xcodeproj
 website/                    介紹網站（Nuxt + Tailwind CSS），部署到 Cloudflare Workers
   app/                      頁面、版面、元件（GlassButton 是所有按鈕共用的元件）
@@ -88,6 +89,13 @@ cd website && npm ci && npm run format && npm run check-locales && npm run gener
 
 網站由 Cloudflare 的 Workers Builds 在推送到 `main` 時建置並部署，建置設定在 Cloudflare 後台（見 `website/README.md`），Worker 的設定在 `website/wrangler.jsonc`；`test.yml` 會略過 `website/` 的改動。網站的網址寫在 `nuxt.config.ts` 的 `siteUrl`。
 
+### 發版與自動更新
+
+推送 `release-v<版本>` 分支會觸發 `.github/workflows/release.yml`，建置 DMG、用 Sparkle 的 EdDSA 私鑰（GitHub Secret `SPARKLE_PRIVATE_KEY`）簽署，產生只含這一版的 `appcast.xml`，一起附在草稿 release 上。App 讀 `releases/latest/download/appcast.xml`，草稿與 prerelease 不會被讀到，所以發佈 release 的那一刻才推送更新，不需要另外的伺服器。
+
+- 發版前在分支中修改專案檔的 `MARKETING_VERSION`（要與分支名稱相同）與 `CURRENT_PROJECT_VERSION`（必須比已發佈的版本大，Sparkle 用它判斷新舊）。兩者不符時 workflow 會失敗。
+- 目前是 ad-hoc 簽署。之後加入 Developer ID 簽署與公證時，要放在產生 DMG 之前，DMG 也要公證完再做 EdDSA 簽署；**EdDSA 金鑰不能更換**，否則已安裝的版本會拒絕更新。
+
 專案擁有者通常從 Xcode 執行 App，所以你建置成功不代表對方看到的是新版，要請對方重新執行。
 
 ### 命令列工具
@@ -115,6 +123,8 @@ cd Packages/CaptionFitterCore && swift run -c release captionfitter-cli
 - **預覽與輸出共用 `SubtitleRenderer`**，尺寸都是影片高度的比例。改字幕外觀時兩邊會一起變，這是刻意的。
 - **影片輸出不放大也不補格**。輸出選項只列出低於原始影片的畫質與幀率。
 - **App 在沙盒中**，只能讀寫使用者透過對話框或拖放選取的檔案；一次輸出多個檔案時每個都要各自詢問位置。
+- **Sparkle 在沙盒中靠安裝服務更新 App**，需要 `Config/Info.plist` 的 `SUEnableInstallerLauncherService` 與 entitlements 中的兩個 mach-lookup 例外，不要移除。`Config/Info.plist` 不能搬進 `App/`：同步群組會把它當成資源複製，造成建置錯誤。
+- **EdDSA 私鑰遺失就無法再推送更新**，已安裝的使用者只能手動重新下載。私鑰在專案擁有者的鑰匙圈與 GitHub Secret 中，要另外備份。
 
 ## 程式風格
 

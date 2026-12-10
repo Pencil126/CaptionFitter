@@ -17,6 +17,12 @@ CaptionFitter aligns a transcript you already have to the voice in a video and t
 2. Drag **CaptionFitter** into the **Applications** folder.
 3. Open CaptionFitter from the Applications folder.
 
+## Updates
+
+CaptionFitter checks for new versions automatically. A new version is downloaded in the background and installed when you quit the app. To check right away, choose CaptionFitter › **Check for Updates…**.
+
+To change this, open Settings (⌘,), select the **General** tab, and turn **Automatically check for updates** or **Automatically download and install updates** on or off under **Updates**. With automatic downloads off, the app asks before installing a new version. **Check Now** checks right away.
+
 The interface is in English or Traditional Chinese and follows your Mac's language; any other language shows English. To pick a language for this app only, go to System Settings › General › Language & Region › Applications.
 
 ## Download a speech model first

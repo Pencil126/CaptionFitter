@@ -4,6 +4,7 @@ import SwiftUI
 struct CaptionFitterApp: App {
     @State private var model = AppModel()
     @State private var modelManager = ModelManager()
+    @State private var updater = Updater()
 
     var body: some Scene {
         Window("CaptionFitter", id: "main") {
@@ -13,6 +14,10 @@ struct CaptionFitterApp: App {
                 .frame(minWidth: 980, minHeight: 620)
         }
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Open Video or Audio…") { model.chooseMedia() }
                     .keyboardShortcut("o")
@@ -27,6 +32,7 @@ struct CaptionFitterApp: App {
         Settings {
             SettingsView()
                 .environment(modelManager)
+                .environment(updater)
         }
     }
 }
