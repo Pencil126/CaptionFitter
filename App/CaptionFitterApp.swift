@@ -15,7 +15,7 @@ struct CaptionFitterApp: App {
         }
         .commands {
             CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") { updater.checkForUpdates() }
+                Button("Check for Updates") { updater.checkForUpdates() }
                     .disabled(!updater.canCheckForUpdates)
             }
             CommandGroup(replacing: .newItem) {
