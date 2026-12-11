@@ -29,6 +29,38 @@ jobs:
           xcodebuild -project CaptionFitter.xcodeproj -scheme CaptionFitter
           -configuration Release -derivedDataPath .build/xcode build
 
+      # The version comes from the project file, which is edited on the release branch.
+      - name: Check version
+        run: |
+          PLIST=.build/xcode/Build/Products/Release/CaptionFitter.app/Contents/Info.plist
+          SHORT_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")
+          BUILD_NUMBER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")
+          PUBLIC_KEY=$(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" "$PLIST")
+          if [ "$SHORT_VERSION" != "$VERSION" ]; then
+            echo "::error::MARKETING_VERSION is $SHORT_VERSION, but the branch is for $VERSION."
+            exit 1
+          fi
+          if [ "$PUBLIC_KEY" = "SPARKLE_PUBLIC_ED_KEY" ]; then
+            echo "::error::Set SUPublicEDKey in Config/Info.plist."
+            exit 1
+          fi
+          # Sparkle compares CFBundleVersion, so a build number that does not increase
+          # would never reach people who have the published version.
+          FEED=$(curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml" || true)
+          PUBLISHED=$(echo "$FEED" | sed -n 's:.*<sparkle\:version>\(.*\)</sparkle\:version>.*:\1:p' | head -n 1)
+          if [ -n "$PUBLISHED" ]; then
+            HIGHEST=$(printf '%s\n%s\n' "$PUBLISHED" "$BUILD_NUMBER" | sort -V | tail -n 1)
+            if [ "$BUILD_NUMBER" = "$PUBLISHED" ] || [ "$HIGHEST" != "$BUILD_NUMBER" ]; then
+              echo "::error::CURRENT_PROJECT_VERSION is $BUILD_NUMBER; it must be greater than the published $PUBLISHED."
+              exit 1
+            fi
+          fi
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+
+      # Developer ID signing and notarization go here, before the DMG is made. The DMG
+      # must also be notarized and stapled before "Sign update", because the EdDSA
+      # signature covers the final file.
+
       - name: Install create-dmg
         run: brew install create-dmg
 
@@ -42,6 +74,39 @@ jobs:
             --app-drop-link 440 200 \
             "CaptionFitter-$VERSION.dmg" dmg-stage/
 
+      # The appcast lists only this version. It goes live when the draft is published,
+      # because releases/latest/download skips drafts and prereleases.
+      - name: Sign update
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
+            echo "::error::Add the SPARKLE_PRIVATE_KEY secret."
+            exit 1
+          fi
+          DMG="CaptionFitter-$VERSION.dmg"
+          SIGNATURE=$(echo "$SPARKLE_PRIVATE_KEY" \
+            | .build/xcode/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file - -p "$DMG")
+          LENGTH=$(stat -f %z "$DMG")
+          cat > appcast.xml <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+            <channel>
+              <title>CaptionFitter</title>
+              <item>
+                <title>CaptionFitter $VERSION</title>
+                <pubDate>$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")</pubDate>
+                <sparkle:version>$BUILD_NUMBER</sparkle:version>
+                <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
+                <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+                <sparkle:fullReleaseNotesLink>https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION</sparkle:fullReleaseNotesLink>
+                <enclosure url="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$DMG"
+                  length="$LENGTH" type="application/octet-stream" sparkle:edSignature="$SIGNATURE"/>
+              </item>
+            </channel>
+          </rss>
+          EOF
+
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,6 +116,6 @@ jobs:
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
             gh release delete "$TAG" --yes
           fi
-          gh release create "$TAG" "CaptionFitter-$VERSION.dmg" \
+          gh release create "$TAG" "CaptionFitter-$VERSION.dmg" appcast.xml \
             --target "$GITHUB_SHA" --draft --generate-notes \
             --title "CaptionFitter $VERSION"

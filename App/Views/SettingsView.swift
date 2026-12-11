@@ -27,12 +27,25 @@ struct SettingsView: View {
     }
 }
 
-/// Playback preferences and the list of keyboard shortcuts.
+/// Update and playback preferences, and the list of keyboard shortcuts.
 struct GeneralSettingsView: View {
+    @Environment(Updater.self) private var updater
     @AppStorage(AppModel.skipSecondsKey) private var skipSeconds = 5
 
     var body: some View {
+        @Bindable var updater = updater
         Form {
+            Section("Updates") {
+                Toggle("Automatically check for updates", isOn: $updater.automaticallyChecksForUpdates)
+                Toggle("Automatically download and install updates", isOn: $updater.automaticallyDownloadsUpdates)
+                    .disabled(!updater.automaticallyChecksForUpdates)
+                LabeledContent {
+                    Button("Check Now") { updater.checkForUpdates() }
+                        .disabled(!updater.canCheckForUpdates)
+                } label: {
+                    Text("Version \(updater.currentVersion)", comment: "The app's current version number")
+                }
+            }
             Section("Playback") {
                 LabeledContent("Skip Forward/Back") {
                     HStack(spacing: 8) {
