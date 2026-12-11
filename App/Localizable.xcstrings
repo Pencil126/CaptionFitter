@@ -733,6 +733,16 @@
         }
       }
     },
+    "Dynamic Range" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動態範圍"
+          }
+        }
+      }
+    },
     "Each line of the transcript becomes one subtitle line." : {
       "localizations" : {
         "zh-Hant" : {
@@ -829,6 +839,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "字型"
+          }
+        }
+      }
+    },
+    "Format" : {
+      "comment" : "Label for the source video's codec, bit depth and data rate in the export window",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "格式"
           }
         }
       }
@@ -1284,6 +1305,17 @@
         }
       }
     },
+    "Original (%@)" : {
+      "comment" : "The source video's dynamic range, e.g. Original (HLG)",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始（%@）"
+          }
+        }
+      }
+    },
     "Original (%lld×%lld)" : {
       "localizations" : {
         "zh-Hant" : {
@@ -1602,6 +1634,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "儲存含字幕的影片"
+          }
+        }
+      }
+    },
+    "SDR looks right on every screen and site, but loses the extra brightness of HDR." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SDR 在任何螢幕與網站上都能正確顯示，但會失去 HDR 額外的亮度。"
           }
         }
       }
@@ -1960,6 +2002,16 @@
         }
       }
     },
+    "The original format (%@) can't be written, so the video will be exported as %@." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法輸出原始格式（%1$@），影片將以 %2$@ 輸出。"
+          }
+        }
+      }
+    },
     "The subtitles end at %lld%% of the video. The transcript may be incomplete (for example, a repeated section written only once)." : {
       "localizations" : {
         "zh-Hant" : {
@@ -2183,12 +2235,12 @@
         }
       }
     },
-    "Video with subtitles (MP4)" : {
+    "Video with subtitles" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "含字幕的影片（MP4）"
+            "value" : "含字幕的影片"
           }
         }
       }

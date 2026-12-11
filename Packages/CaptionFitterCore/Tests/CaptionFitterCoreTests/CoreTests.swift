@@ -1,6 +1,10 @@
+import AudioToolbox
+import AVFoundation
 import CoreGraphics
+import CoreVideo
 import Foundation
 import Testing
+import VideoToolbox
 @testable import CaptionFitterCore
 
 /// Builds one-character-per-word timings, `step` seconds apart, starting at `start`.
@@ -567,5 +571,140 @@ private func words(_ text: String, start: Double = 0, step: Double = 0.5) -> [Ti
         let bold = SubtitleStyle(fontName: "Helvetica Neue").font(videoHeight: 720)
         #expect(light.fontName != bold.fontName)
         #expect(bold.fontName == "HelveticaNeue-Bold")
+    }
+}
+
+@Suite struct EncodingPlanTests {
+    private let hd = VideoInfo(size: CGSize(width: 1920, height: 1080), frameRate: 30)
+    private let hlg = VideoFormat.Color(
+        primaries: kCVImageBufferColorPrimaries_ITU_R_2020 as String,
+        transferFunction: kCVImageBufferTransferFunction_ITU_R_2100_HLG as String,
+        yCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_2020 as String
+    )
+    private let pq = VideoFormat.Color(
+        primaries: kCVImageBufferColorPrimaries_ITU_R_2020 as String,
+        transferFunction: kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String,
+        yCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_2020 as String
+    )
+
+    private func plan(_ format: VideoFormat, _ options: VideoExportOptions = VideoExportOptions(), info: VideoInfo? = nil) -> VideoEncodingPlan {
+        var info = info ?? hd
+        info.format = format
+        return VideoEncodingPlan(format: format, info: info, options: options)
+    }
+
+    @Test func h264StaysH264WithALittleMoreBits() {
+        let result = plan(VideoFormat(codec: .h264, dataRate: 10_000_000, container: .mp4))
+        #expect(result.codec == .h264 && result.bitDepth == 8 && result.dynamicRange == .sdr)
+        #expect(result.color == .rec709 && result.container == .mp4 && !result.fellBack)
+        #expect(result.bitRate == 11_500_000)
+        #expect(result.audio == [.copy])
+    }
+
+    @Test func tenBitH264BecomesTenBitHEVC() {
+        let result = plan(VideoFormat(codec: .h264, bitDepth: 10, dataRate: 10_000_000, container: .mov))
+        #expect(result.codec == .hevc && result.bitDepth == 10 && result.fellBack && result.container == .mov)
+    }
+
+    @Test func hevcKeepsItsDepthAndHDR() {
+        let sdr10 = plan(VideoFormat(codec: .hevc, bitDepth: 10, dataRate: 8_000_000))
+        #expect(sdr10.codec == .hevc && sdr10.bitDepth == 10 && sdr10.dynamicRange == .sdr)
+
+        let hlgSource = VideoFormat(codec: .hevc, bitDepth: 10, dynamicRange: .hlg, color: hlg, dataRate: 20_000_000, container: .mov)
+        let kept = plan(hlgSource)
+        #expect(kept.codec == .hevc && kept.bitDepth == 10 && kept.dynamicRange == .hlg && kept.color == hlg && kept.container == .mov)
+
+        let toSDR = plan(hlgSource, VideoExportOptions(dynamicRange: .sdr))
+        #expect(toSDR.codec == .hevc && toSDR.bitDepth == 8 && toSDR.dynamicRange == .sdr && toSDR.color == .rec709)
+    }
+
+    @Test func hdr10KeepsItsStaticMetadataOnlyWhileHDR() {
+        let source = VideoFormat(
+            codec: .hevc, bitDepth: 10, dynamicRange: .pq, color: pq,
+            masteringDisplayColorVolume: Data([1, 2, 3]), contentLightLevelInfo: Data([4, 5]), dataRate: 20_000_000
+        )
+        let kept = plan(source)
+        #expect(kept.dynamicRange == .pq && kept.masteringDisplayColorVolume == Data([1, 2, 3]) && kept.contentLightLevelInfo == Data([4, 5]))
+        let toSDR = plan(source, VideoExportOptions(dynamicRange: .sdr))
+        #expect(toSDR.masteringDisplayColorVolume == nil && toSDR.contentLightLevelInfo == nil)
+    }
+
+    @Test func dolbyVisionStaysHDR() {
+        let result = plan(VideoFormat(codec: .hevc, bitDepth: 10, dynamicRange: .dolbyVision, color: hlg, dataRate: 20_000_000, container: .mov))
+        #expect(result.codec == .hevc && result.bitDepth == 10 && result.dynamicRange == .dolbyVision && result.color == hlg)
+    }
+
+    @Test func proResKeepsItsVariantInAQuickTimeFile() {
+        let hq = plan(VideoFormat(codec: .proRes(.hq), bitDepth: 10, dataRate: 180_000_000, container: .mp4))
+        #expect(hq.codec == .proRes(.hq) && hq.bitDepth == 10 && hq.bitRate == nil && hq.container == .mov)
+        let xq = plan(VideoFormat(codec: .proRes(.p4444XQ), bitDepth: 12, dynamicRange: .pq, color: pq, container: .mov), VideoExportOptions(dynamicRange: .sdr))
+        #expect(xq.codec == .proRes(.p4444XQ) && xq.bitDepth == 12 && xq.color == .rec709)
+    }
+
+    @Test func unwritableCodecsFallBack() {
+        let av1 = plan(VideoFormat(codec: .other("av01"), dataRate: 4_000_000))
+        #expect(av1.codec == .h264 && av1.fellBack && av1.bitRate == 9_200_000)
+        let av1HDR = plan(VideoFormat(codec: .other("av01"), bitDepth: 10, dynamicRange: .pq, color: pq, dataRate: 10_000_000))
+        #expect(av1HDR.codec == .hevc && av1HDR.bitDepth == 10 && av1HDR.dynamicRange == .pq && av1HDR.bitRate == 14_950_000)
+        let av1ToSDR = plan(VideoFormat(codec: .other("av01"), bitDepth: 10, dynamicRange: .pq, color: pq, dataRate: 10_000_000), VideoExportOptions(dynamicRange: .sdr))
+        #expect(av1ToSDR.codec == .hevc && av1ToSDR.bitDepth == 8 && av1ToSDR.color == .rec709)
+        let mpeg2 = plan(VideoFormat(codec: .other("mp2v"), dataRate: 8_000_000))
+        #expect(mpeg2.codec == .h264 && mpeg2.bitRate == 9_200_000)
+        #expect(VideoFormat.Codec.other("av01").name == "AV1")
+    }
+
+    @Test func absurdSourceRatesAreCapped() {
+        let raw = plan(VideoFormat(codec: .other("aprn"), bitDepth: 12, dataRate: 1_000_000_000, container: .mov))
+        #expect(raw.codec == .hevc && raw.bitRate == (1920 * 1080 * 30 * 0.5).rounded())
+    }
+
+    @Test func smallerOutputGetsProportionallyFewerBits() {
+        let info = VideoInfo(size: CGSize(width: 1920, height: 1080), frameRate: 60)
+        let result = plan(VideoFormat(codec: .h264, dataRate: 20_000_000), VideoExportOptions(resolution: .p720, frameRate: .fps30), info: info)
+        let expected = 20_000_000 * (1280.0 * 720 * 30) / (1920.0 * 1080 * 60) * 1.15
+        #expect(result.bitRate == expected.rounded())
+    }
+
+    @Test func unknownRateIsEstimatedFromThePicture() {
+        #expect(plan(VideoFormat(codec: .h264)).bitRate == (1920 * 1080 * 30 * 0.1).rounded())
+        #expect(plan(VideoFormat(codec: .hevc)).bitRate == (1920 * 1080 * 30 * 0.07).rounded())
+    }
+
+    @Test func audioIsCopiedUnlessTheContainerCantHoldIt() {
+        let mp4 = plan(VideoFormat(codec: .h264, container: .mp4, audioFormats: [kAudioFormatMPEG4AAC, kAudioFormatLinearPCM, kAudioFormatAppleLossless]))
+        #expect(mp4.audio == [.copy, .aac, .copy])
+        let mov = plan(VideoFormat(codec: .h264, container: .mov, audioFormats: [kAudioFormatLinearPCM]))
+        #expect(mov.audio == [.copy])
+    }
+
+    @Test func sdrOptionOnlyAppliesToHDR() {
+        var info = hd
+        info.format = VideoFormat(codec: .hevc, bitDepth: 10)
+        #expect(!VideoExportOptions.applies(.sdr, to: info))
+        info.format = VideoFormat(codec: .hevc, bitDepth: 10, dynamicRange: .hlg, color: hlg)
+        #expect(VideoExportOptions.applies(.sdr, to: info))
+        #expect(VideoExportOptions.applies(VideoExportOptions.DynamicRange.original, to: VideoInfo(size: hd.size, frameRate: 30)))
+    }
+
+    @Test func onlyDolbyVisionSourcesGetDolbyVisionMetadata() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        func compression(_ range: VideoFormat.DynamicRange) throws -> [String: Any] {
+            let format = VideoFormat(codec: .hevc, bitDepth: 10, dynamicRange: range, color: range == .pq ? pq : hlg, dataRate: 10_000_000, container: .mov)
+            let settings = try #require(SubtitleBurner.videoSettings(for: plan(format), size: hd.size, writer: writer)).0
+            return try #require(settings[AVVideoCompressionPropertiesKey] as? [String: Any])
+        }
+        let mode = kVTCompressionPropertyKey_HDRMetadataInsertionMode as String
+        #expect(try compression(.hlg)[mode] as? String == kVTHDRMetadataInsertionMode_None as String)
+        #expect(try compression(.pq)[mode] as? String == kVTHDRMetadataInsertionMode_None as String)
+        let dolbyVision = try compression(.dolbyVision)
+        #expect(dolbyVision[mode] == nil)
+        #expect(dolbyVision[kVTCompressionPropertyKey_PreserveDynamicHDRMetadata as String] as? Bool == true)
+    }
+
+    @Test func containerFollowsTheSourceFileName() {
+        #expect(VideoFormat.container(for: URL(fileURLWithPath: "/a/clip.MOV")) == .mov)
+        #expect(VideoFormat.container(for: URL(fileURLWithPath: "/a/clip.m4v")) == .mp4)
+        #expect(VideoFormat.container(for: URL(fileURLWithPath: "/a/clip.mp4")) == .mp4)
     }
 }

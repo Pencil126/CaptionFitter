@@ -15,8 +15,9 @@ Usage:
   captionfitter-cli delete <model>                      Delete a downloaded model
   captionfitter-cli align <media> --script <transcript> [options]   Align a transcript into subtitles
   captionfitter-cli transcribe <media> [options]         Transcribe into subtitles without a transcript
-  captionfitter-cli burn <video> --srt <SRT> --out <MP4>       Burn subtitles into a video
-      [--height 480|720|1080] [--fps 30|60] [--shadow none|soft|strong] [--position 0…1]
+  captionfitter-cli burn <video> --srt <SRT> --out <video>     Burn subtitles into a video
+      [--height 480|720|1080] [--fps 30|60] [--sdr] [--shadow none|soft|strong] [--position 0…1]
+      Keeps the source's codec, bit depth and HDR where possible; --sdr converts HDR to SDR
 
 Options:
   --model <model>    Defaults to the first downloaded model
@@ -68,6 +69,10 @@ func recognize(_ media: URL, model: String?, language: SpeechLanguage) async thr
     let recognition = try await engine.recognize(samples: samples, language: language) { _ in }
     print(String(format: "Recognized in %.1f s (%.1f× real time)", Date().timeIntervalSince(started), duration / max(Date().timeIntervalSince(started), 0.001)))
     return (recognition, duration)
+}
+
+func describe(_ codec: String, _ bitDepth: Int, _ range: VideoFormat.DynamicRange, _ bitRate: Double) -> String {
+    "\(codec), \(bitDepth)-bit, \(range.name)" + (bitRate > 0 ? String(format: ", %.1f Mbps", bitRate / 1_000_000) : "")
 }
 
 func describe(_ warning: AlignmentReport.Warning) -> String {
@@ -203,11 +208,23 @@ do {
         if let position = option("--position").flatMap(Double.init) { style.verticalPosition = position }
         let options = VideoExportOptions(
             resolution: option("--height").flatMap(Int.init).flatMap(VideoExportOptions.Resolution.init) ?? .original,
-            frameRate: option("--fps").flatMap(Int.init).flatMap(VideoExportOptions.FrameRate.init) ?? .original
+            frameRate: option("--fps").flatMap(Int.init).flatMap(VideoExportOptions.FrameRate.init) ?? .original,
+            dynamicRange: flag("--sdr") ? .sdr : .original
         )
+        let source = URL(fileURLWithPath: mediaPath)
+        if let info = await VideoInfo.load(from: source), let format = info.format,
+           let plan = SubtitleBurner.plan(for: info, options: options) {
+            print("Source: \(describe(format.codec.name, format.bitDepth, format.dynamicRange, format.dataRate)), .\(format.container.fileExtension)")
+            print("Output: \(describe(plan.codec.name, plan.bitDepth, plan.dynamicRange, plan.bitRate ?? 0)), .\(plan.container.fileExtension)"
+                + (plan.fellBack ? " (the source's codec can't be written)" : "")
+                + ", audio " + plan.audio.map { $0 == .copy ? "copied" : "AAC" }.joined(separator: "/"))
+            if URL(fileURLWithPath: out).pathExtension.lowercased() != plan.container.fileExtension {
+                print("Warning: --out should end in .\(plan.container.fileExtension) for this video.")
+            }
+        }
         try await SubtitleBurner.burn(
             lines: lines, style: style,
-            source: URL(fileURLWithPath: mediaPath), destination: URL(fileURLWithPath: out), options: options
+            source: source, destination: URL(fileURLWithPath: out), options: options
         ) { _ in }
         print("Saved: \(out)")
 

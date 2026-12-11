@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreImage
 import CoreText
+import VideoToolbox
 #if os(macOS)
 import AppKit
 /// The platform's own font class, which Core Text reads from attributed strings.
@@ -345,26 +346,34 @@ public enum SubtitleRenderer {
     }
 }
 
-/// Picture size and frame rate of a video.
+/// Picture size, frame rate and encoding of a video.
 public struct VideoInfo: Equatable, Sendable {
     /// As displayed, with any rotation applied.
     public var size: CGSize
     public var frameRate: Double
+    /// nil when the encoding couldn't be read.
+    public var format: VideoFormat?
 
-    public init(size: CGSize, frameRate: Double) {
+    public init(size: CGSize, frameRate: Double, format: VideoFormat? = nil) {
         self.size = size
         self.frameRate = frameRate
+        self.format = format
     }
 
     /// The "p" number: 1080 for both 1920×1080 and an upright 1080×1920.
     public var shortSide: Double { min(size.width, size.height) }
 
     public static func load(from url: URL) async -> VideoInfo? {
-        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
               let (natural, transform, rate) = try? await track.load(.naturalSize, .preferredTransform, .nominalFrameRate)
         else { return nil }
         let size = natural.applying(transform)
-        return VideoInfo(size: CGSize(width: abs(size.width), height: abs(size.height)), frameRate: Double(rate))
+        return VideoInfo(
+            size: CGSize(width: abs(size.width), height: abs(size.height)),
+            frameRate: Double(rate),
+            format: await VideoFormat.load(from: asset, track: track)
+        )
     }
 }
 
@@ -380,12 +389,22 @@ public struct VideoExportOptions: Equatable, Sendable {
         public var id: Int { rawValue }
     }
 
+    public enum DynamicRange: String, CaseIterable, Identifiable, Sendable {
+        /// Keep HDR video HDR.
+        case original
+        /// Tone-map HDR video to SDR, for players and sites that show HDR badly.
+        case sdr
+        public var id: String { rawValue }
+    }
+
     public var resolution: Resolution
     public var frameRate: FrameRate
+    public var dynamicRange: DynamicRange
 
-    public init(resolution: Resolution = .original, frameRate: FrameRate = .original) {
+    public init(resolution: Resolution = .original, frameRate: FrameRate = .original, dynamicRange: DynamicRange = .original) {
         self.resolution = resolution
         self.frameRate = frameRate
+        self.dynamicRange = dynamicRange
     }
 
     /// Whether this resolution would shrink the video (enlarging is never done).
@@ -396,6 +415,11 @@ public struct VideoExportOptions: Equatable, Sendable {
     /// Whether this frame rate would lower the video's (frames are never invented).
     public static func applies(_ frameRate: FrameRate, to info: VideoInfo) -> Bool {
         frameRate == .original || Double(frameRate.rawValue) < info.frameRate - 0.5
+    }
+
+    /// Whether converting to SDR means anything: only HDR video can be converted.
+    public static func applies(_ dynamicRange: DynamicRange, to info: VideoInfo) -> Bool {
+        dynamicRange == .original || info.format?.dynamicRange.isHDR == true
     }
 
     /// The exported picture size: the short side becomes the chosen resolution, the shape is
@@ -429,6 +453,12 @@ public enum SubtitleBurner {
         }
     }
 
+    /// What the export writes for this video and these options, or nil when the video's
+    /// encoding couldn't be read.
+    public static func plan(for info: VideoInfo, options: VideoExportOptions) -> VideoEncodingPlan? {
+        info.format.map { VideoEncodingPlan(format: $0, info: info, options: options) }
+    }
+
     public static func burn(
         lines: [SubtitleLine],
         style: SubtitleStyle,
@@ -438,10 +468,24 @@ public enum SubtitleBurner {
         progress: @escaping @Sendable (Double) -> Void
     ) async throws {
         let asset = AVURLAsset(url: source)
-        guard let info = await VideoInfo.load(from: source) else { throw BurnError.noVideoTrack }
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        guard !videoTracks.isEmpty, let info = await VideoInfo.load(from: source) else { throw BurnError.noVideoTrack }
+        guard let plan = plan(for: info, options: options) else { throw BurnError.cannotExport }
         let duration = try await asset.load(.duration).seconds
         let renderSize = options.renderSize(for: info)
         let frame = CGRect(origin: .zero, size: renderSize)
+
+        // AVAssetWriter refuses to overwrite, and the save dialog has already confirmed replacing.
+        try? FileManager.default.removeItem(at: destination)
+        let writer: AVAssetWriter
+        do {
+            writer = try AVAssetWriter(outputURL: destination, fileType: plan.container == .mov ? .mov : .mp4)
+        } catch {
+            throw BurnError.exportFailed(error.localizedDescription)
+        }
+        guard let (videoSettings, color) = videoSettings(for: plan, size: renderSize, writer: writer) else {
+            throw BurnError.cannotExport
+        }
 
         // Composite the subtitle for each frame's time. Only the line on screen is rendered
         // (and cached), so memory stays flat however long the video is.
@@ -469,34 +513,253 @@ public enum SubtitleBurner {
             // Otherwise frames keep the source track's timing and the setting above is ignored.
             composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
         }
-
-        guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
-            throw BurnError.cannotExport
+        // The composition works in the output's color space; asking for Rec. 709 from an HDR
+        // source is what makes AVFoundation tone-map it to SDR.
+        composition.colorPrimaries = color.primaries
+        composition.colorTransferFunction = color.transferFunction
+        composition.colorYCbCrMatrix = color.yCbCrMatrix
+        if plan.dynamicRange == .dolbyVision {
+            // The source's Dolby Vision metadata no longer fits the changed frames, so new metadata is made from them.
+            composition.perFrameHDRDisplayMetadataPolicy = .generate
         }
-        export.videoComposition = composition
-        try? FileManager.default.removeItem(at: destination)
 
-        let poller = Task {
-            for await state in export.states(updateInterval: 0.25) {
-                if case .exporting(let exportProgress) = state {
-                    progress(exportProgress.fractionCompleted)
-                }
-                if Task.isCancelled { break }
-            }
-        }
-        defer { poller.cancel() }
-
+        let reader: AVAssetReader
         do {
-            try await export.export(to: destination, as: .mp4)
-        } catch is CancellationError {
-            try? FileManager.default.removeItem(at: destination)
-            throw CancellationError()
+            reader = try AVAssetReader(asset: asset)
         } catch {
-            try? FileManager.default.removeItem(at: destination)
-            if Task.isCancelled { throw CancellationError() }
             throw BurnError.exportFailed(error.localizedDescription)
         }
+        let videoOutput = AVAssetReaderVideoCompositionOutput(
+            videoTracks: videoTracks,
+            videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: pixelFormat(for: plan)]
+        )
+        videoOutput.videoComposition = composition
+        videoOutput.alwaysCopiesSampleData = false
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        videoInput.expectsMediaDataInRealTime = false
+        guard reader.canAdd(videoOutput), writer.canAdd(videoInput) else { throw BurnError.cannotExport }
+        reader.add(videoOutput)
+        writer.add(videoInput)
+
+        let session = WritingSession(reader: reader, writer: writer)
+        var pumps = [Pump(output: videoOutput, input: videoInput, session: session, reportsProgress: true)]
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        for (index, track) in audioTracks.enumerated() {
+            let handling = index < plan.audio.count ? plan.audio[index] : .aac
+            if let pump = await audioPump(for: track, handling: handling, session: session) {
+                pumps.append(pump)
+            }
+        }
+        writer.metadata = (try? await asset.load(.metadata)) ?? []
+        // Not optimized for network use: that rewrites the file through a temporary copy beside
+        // it, which is left behind and which the sandbox doesn't allow.
+
+        func discard() {
+            if writer.status == .writing { writer.cancelWriting() }
+            try? FileManager.default.removeItem(at: destination)
+        }
+        guard reader.startReading() else {
+            discard()
+            throw BurnError.exportFailed(reader.error?.localizedDescription ?? "")
+        }
+        guard writer.startWriting() else {
+            reader.cancelReading()
+            discard()
+            throw BurnError.exportFailed(writer.error?.localizedDescription ?? "")
+        }
+        writer.startSession(atSourceTime: .zero)
+
+        await withTaskCancellationHandler {
+            await withTaskGroup(of: Void.self) { group in
+                for pump in pumps {
+                    group.addTask { await pump.run(duration: duration, progress: progress) }
+                }
+            }
+        } onCancel: {
+            session.reader.cancelReading()
+        }
+
+        if Task.isCancelled {
+            discard()
+            throw CancellationError()
+        }
+        if reader.status == .failed || writer.status == .failed {
+            let reason = (writer.error ?? reader.error)?.localizedDescription ?? ""
+            discard()
+            throw BurnError.exportFailed(reason)
+        }
+        await writer.finishWriting()
+        guard writer.status == .completed else {
+            let reason = writer.error?.localizedDescription ?? ""
+            try? FileManager.default.removeItem(at: destination)
+            throw BurnError.exportFailed(reason)
+        }
         progress(1)
+    }
+
+    /// Writer settings for the plan, and the color they write. Each fallback drops something
+    /// the writer may not take on this Mac, ending at Rec. 709, which every encoder accepts.
+    static func videoSettings(for plan: VideoEncodingPlan, size: CGSize, writer: AVAssetWriter) -> ([String: Any], VideoFormat.Color)? {
+        let codec: AVVideoCodecType
+        var compression: [String: Any] = [:]
+        switch plan.codec {
+        case .h264:
+            codec = .h264
+            compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+        case .hevc:
+            codec = .hevc
+            compression[AVVideoProfileLevelKey] = (plan.bitDepth > 8 ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel) as String
+        case .proRes(let variant):
+            let codes: [VideoFormat.ProRes: String] = [
+                .proxy: "apco", .lt: "apcs", .standard: "apcn", .hq: "apch", .p4444: "ap4h", .p4444XQ: "ap4x",
+            ]
+            codec = AVVideoCodecType(rawValue: codes[variant] ?? "apcn")
+        }
+        if let rate = plan.bitRate { compression[AVVideoAverageBitRateKey] = Int(rate) }
+        if plan.codec == .hevc, plan.dynamicRange == .hlg || plan.dynamicRange == .pq {
+            // Left to itself the encoder adds Dolby Vision metadata to HDR it writes; the output
+            // carries only the HDR the source has, so it's added for Dolby Vision sources alone.
+            compression[kVTCompressionPropertyKey_HDRMetadataInsertionMode as String] = kVTHDRMetadataInsertionMode_None as String
+        }
+        var full = compression
+        if let data = plan.masteringDisplayColorVolume { full[kVTCompressionPropertyKey_MasteringDisplayColorVolume as String] = data }
+        if let data = plan.contentLightLevelInfo { full[kVTCompressionPropertyKey_ContentLightLevelInfo as String] = data }
+        if plan.dynamicRange == .dolbyVision { full[kVTCompressionPropertyKey_PreserveDynamicHDRMetadata as String] = true }
+
+        for color in [plan.color, .rec709] {
+            for properties in [full, compression, [:]] {
+                var settings: [String: Any] = [
+                    AVVideoCodecKey: codec,
+                    AVVideoWidthKey: Int(size.width),
+                    AVVideoHeightKey: Int(size.height),
+                    AVVideoColorPropertiesKey: [
+                        AVVideoColorPrimariesKey: color.primaries,
+                        AVVideoTransferFunctionKey: color.transferFunction,
+                        AVVideoYCbCrMatrixKey: color.yCbCrMatrix,
+                    ],
+                ]
+                if !properties.isEmpty { settings[AVVideoCompressionPropertiesKey] = properties }
+                if writer.canApply(outputSettings: settings, forMediaType: .video) { return (settings, color) }
+            }
+        }
+        return nil
+    }
+
+    /// Frames are handed to the encoder at the plan's bit depth, so 10-bit and HDR video
+    /// never pass through 8 bits.
+    static func pixelFormat(for plan: VideoEncodingPlan) -> OSType {
+        switch plan.codec {
+        case .proRes(let variant):
+            return variant.hasAlphaAndFullChroma ? kCVPixelFormatType_4444AYpCbCr16 : kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange
+        case .h264, .hevc:
+            return plan.bitDepth > 8 ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        }
+    }
+
+    /// Copies the audio track as it is, or re-encodes it to AAC when copying isn't possible.
+    private static func audioPump(for track: AVAssetTrack, handling: VideoEncodingPlan.AudioHandling, session: WritingSession) async -> Pump? {
+        let reader = session.reader, writer = session.writer
+        let hint = try? await track.load(.formatDescriptions).first
+        if handling == .copy, let hint {
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: hint)
+            if reader.canAdd(output), writer.canAdd(input) {
+                reader.add(output)
+                writer.add(input)
+                return Pump(output: output, input: input, session: session, reportsProgress: false)
+            }
+        }
+
+        let description = hint.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee }
+        let sourceChannels = max(1, Int(description?.mChannelsPerFrame ?? 2))
+        let sampleRate = min(max(description?.mSampleRate ?? 48_000, 8_000), 48_000)
+        var layoutData: Data?
+        if let hint {
+            var size = 0
+            if let layout = CMAudioFormatDescriptionGetChannelLayout(hint, sizeOut: &size), size > 0 {
+                layoutData = Data(bytes: layout, count: size)
+            }
+        }
+        // Surround sound keeps its channels when the encoder takes its layout; otherwise it becomes stereo.
+        var candidates: [(channels: Int, settings: [String: Any])] = []
+        if sourceChannels > 2, let layoutData {
+            candidates.append((sourceChannels, [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: sourceChannels, AVSampleRateKey: sampleRate,
+                AVEncoderBitRateKey: min(64_000 * sourceChannels, 512_000), AVChannelLayoutKey: layoutData,
+            ]))
+        }
+        let channels = min(sourceChannels, 2)
+        candidates.append((channels, [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: channels, AVSampleRateKey: sampleRate,
+            AVEncoderBitRateKey: channels == 1 ? 128_000 : 256_000,
+        ]))
+        guard let chosen = candidates.first(where: { writer.canApply(outputSettings: $0.settings, forMediaType: .audio) }) else { return nil }
+
+        var decode: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM]
+        if chosen.channels < sourceChannels { decode[AVNumberOfChannelsKey] = chosen.channels }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: decode)
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: chosen.settings)
+        guard reader.canAdd(output), writer.canAdd(input) else { return nil }
+        reader.add(output)
+        writer.add(input)
+        return Pump(output: output, input: input, session: session, reportsProgress: false)
+    }
+}
+
+/// The reader and writer of one export, shared with the cancellation handler and the
+/// queues that move samples between them.
+private final class WritingSession: @unchecked Sendable {
+    let reader: AVAssetReader
+    let writer: AVAssetWriter
+
+    init(reader: AVAssetReader, writer: AVAssetWriter) {
+        self.reader = reader
+        self.writer = writer
+    }
+}
+
+/// Moves one track's samples from the reader to the writer whenever the writer is ready.
+private final class Pump: @unchecked Sendable {
+    let output: AVAssetReaderOutput
+    let input: AVAssetWriterInput
+    let session: WritingSession
+    let reportsProgress: Bool
+    private let queue = DispatchQueue(label: "CaptionFitter.export.track")
+    /// Only touched on `queue`.
+    private var finished = false
+
+    init(output: AVAssetReaderOutput, input: AVAssetWriterInput, session: WritingSession, reportsProgress: Bool) {
+        self.output = output
+        self.input = input
+        self.session = session
+        self.reportsProgress = reportsProgress
+    }
+
+    func run(duration: Double, progress: @escaping @Sendable (Double) -> Void) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            input.requestMediaDataWhenReady(on: queue) { [self] in
+                guard !finished else { return }
+                while input.isReadyForMoreMediaData {
+                    guard session.writer.status == .writing, let sample = output.copyNextSampleBuffer() else {
+                        // Ends normally, or after cancellation or a failure; the caller tells which.
+                        if session.writer.status == .writing { input.markAsFinished() }
+                        finished = true
+                        continuation.resume()
+                        return
+                    }
+                    if reportsProgress, duration > 0 {
+                        progress(min(max(CMSampleBufferGetPresentationTimeStamp(sample).seconds / duration, 0), 1))
+                    }
+                    if !input.append(sample) {
+                        // The writer failed; stop the other tracks too instead of leaving them waiting.
+                        session.reader.cancelReading()
+                        finished = true
+                        continuation.resume()
+                        return
+                    }
+                }
+            }
+        }
     }
 }
 

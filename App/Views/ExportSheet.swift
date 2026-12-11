@@ -8,6 +8,7 @@ struct ExportSheet: View {
     @AppStorage("exportContent") private var contentRaw = ExportContent.srt.rawValue
     @AppStorage("exportResolution") private var resolutionRaw = VideoExportOptions.Resolution.original.rawValue
     @AppStorage("exportFrameRate") private var frameRateRaw = VideoExportOptions.FrameRate.original.rawValue
+    @AppStorage("exportDynamicRange") private var dynamicRangeRaw = VideoExportOptions.DynamicRange.original.rawValue
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -17,7 +18,7 @@ struct ExportSheet: View {
             Form {
                 Picker("Content", selection: content) {
                     Text("SRT subtitle file").tag(ExportContent.srt)
-                    Text("Video with subtitles (MP4)").tag(ExportContent.video)
+                    Text("Video with subtitles").tag(ExportContent.video)
                     Text("Both").tag(ExportContent.both)
                 }
                 .pickerStyle(.radioGroup)
@@ -26,6 +27,12 @@ struct ExportSheet: View {
 
                 if let info = model.videoInfo, model.hasVideo {
                     Section {
+                        if let format = info.format {
+                            LabeledContent("Format") {
+                                Text(verbatim: Self.describe(format))
+                                    .textSelection(.enabled)
+                            }
+                        }
                         Picker("Resolution", selection: resolution(info)) {
                             Text("Original (\(Int(info.size.width))×\(Int(info.size.height)))").tag(VideoExportOptions.Resolution.original)
                             ForEach([VideoExportOptions.Resolution.p1080, .p720, .p480].filter { VideoExportOptions.applies($0, to: info) }) {
@@ -38,8 +45,21 @@ struct ExportSheet: View {
                                 Text("\($0.rawValue) fps").tag($0)
                             }
                         }
+                        if let format = info.format, format.dynamicRange.isHDR {
+                            Picker("Dynamic Range", selection: dynamicRange(info)) {
+                                Text("Original (\(format.dynamicRange.name))").tag(VideoExportOptions.DynamicRange.original)
+                                Text(verbatim: "SDR").tag(VideoExportOptions.DynamicRange.sdr)
+                            }
+                            .help("SDR looks right on every screen and site, but loses the extra brightness of HDR.")
+                        }
                     } header: {
                         Text("Video")
+                    } footer: {
+                        if let format = info.format, let plan = SubtitleBurner.plan(for: info, options: options), plan.fellBack {
+                            Text("The original format (\(Self.sourceName(format))) can't be written, so the video will be exported as \(Self.outputName(plan)).")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .disabled(content.wrappedValue == .srt)
                 } else {
@@ -99,9 +119,40 @@ struct ExportSheet: View {
         )
     }
 
+    private func dynamicRange(_ info: VideoInfo) -> Binding<VideoExportOptions.DynamicRange> {
+        Binding(
+            get: {
+                let saved = VideoExportOptions.DynamicRange(rawValue: dynamicRangeRaw) ?? .original
+                return VideoExportOptions.applies(saved, to: info) ? saved : .original
+            },
+            set: { dynamicRangeRaw = $0.rawValue }
+        )
+    }
+
     private var options: VideoExportOptions {
         guard let info = model.videoInfo else { return VideoExportOptions() }
-        return VideoExportOptions(resolution: resolution(info).wrappedValue, frameRate: frameRate(info).wrappedValue)
+        return VideoExportOptions(
+            resolution: resolution(info).wrappedValue,
+            frameRate: frameRate(info).wrappedValue,
+            dynamicRange: dynamicRange(info).wrappedValue
+        )
+    }
+
+    /// Codec, bit depth, dynamic range and data rate, e.g. "HEVC · 10-bit · HLG · 18.2 Mbps".
+    /// Names and numbers only, so nothing here needs translating.
+    private static func describe(_ format: VideoFormat) -> String {
+        var parts = [format.codec.name, "\(format.bitDepth)-bit", format.dynamicRange.name]
+        if format.dataRate > 0 { parts.append(String(format: "%.1f Mbps", format.dataRate / 1_000_000)) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 10-bit H.264 is the one case where the codec itself can be written but the depth can't.
+    private static func sourceName(_ format: VideoFormat) -> String {
+        format.codec == .h264 ? "\(format.codec.name) \(format.bitDepth)-bit" : format.codec.name
+    }
+
+    private static func outputName(_ plan: VideoEncodingPlan) -> String {
+        plan.codec == .hevc ? "\(plan.codec.name) \(plan.bitDepth)-bit" : plan.codec.name
     }
 
     private static func rate(_ value: Double) -> String {

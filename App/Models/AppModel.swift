@@ -524,7 +524,10 @@ final class AppModel {
         }
         var videoURL: URL?
         if wantsVideo {
-            guard let url = askDestination(type: .mpeg4Movie, name: baseName + String(localized: "-subtitled", comment: "Suffix added to the video's file name when exporting with subtitles") + ".mp4", directory: directory, title: String(localized: "Save Video with Subtitles")) else { return }
+            // The file type follows the source, so the source's codec and audio fit as they are.
+            let container = videoInfo.flatMap { SubtitleBurner.plan(for: $0, options: options) }?.container ?? .mp4
+            let name = baseName + String(localized: "-subtitled", comment: "Suffix added to the video's file name when exporting with subtitles") + "." + container.fileExtension
+            guard let url = askDestination(type: container == .mov ? .quickTimeMovie : .mpeg4Movie, name: name, directory: directory, title: String(localized: "Save Video with Subtitles")) else { return }
             guard url.standardizedFileURL != mediaURL.standardizedFileURL else {
                 errorMessage = String(localized: "The exported file can't replace the original video.")
                 return

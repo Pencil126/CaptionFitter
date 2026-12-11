@@ -85,10 +85,12 @@ First subtitle line
 Second subtitle line
 ```
 
-### Video with burned-in subtitles (MP4)
+### Video with burned-in subtitles
 
-The subtitles are drawn directly onto the picture and saved as a new video file. The default file name is `<original name>-subtitled.mp4` (`<original name>-字幕.mp4` in the Chinese interface).
+The subtitles are drawn directly onto the picture and saved as a new video file. The default file name is `<original name>-subtitled.mp4` (`<original name>-字幕.mp4` in the Chinese interface); a `.mov` original, or a ProRes one, is saved as `.mov`.
 
-When exporting, you can choose the quality (original, 1080p, 720p, 480p) and frame rate (original, 60, 30 fps). Only options lower than the original video are listed; export never upscales the picture or interpolates frames.
+The video keeps the original's format wherever macOS can write it: the same codec (H.264, HEVC or ProRes), bit depth, HDR (HLG, HDR10, Dolby Vision) and color, at a data rate slightly above the original's. The audio is copied without re-encoding. A codec macOS can't write (such as AV1 or MPEG-2) is exported as HEVC when the video is 10-bit or HDR, and as H.264 otherwise.
+
+When exporting, you can choose the quality (original, 1080p, 720p, 480p) and frame rate (original, 60, 30 fps). Only options lower than the original video are listed; export never upscales the picture or interpolates frames. An HDR video can also be converted to SDR.
 
 The subtitle font, size, text and outline colors, shadow, and vertical position can be set under Subtitle Style. What the preview shows is what gets exported. Burned-in subtitles cannot be turned off or edited afterward; to change them, go back to the app and export again. This option is not available for audio-only files.
