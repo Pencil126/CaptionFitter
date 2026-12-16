@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		CF0000000000000000000020 /* CaptionFitterCore in Frameworks */ = {isa = PBXBuildFile; productRef = CF0000000000000000000021 /* CaptionFitterCore */; };
+		CF0000000000000000000023 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = CF0000000000000000000024 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -16,6 +17,7 @@
 		CF0000000000000000000013 /* CaptionFitterCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = CaptionFitterCore; path = Packages/CaptionFitterCore; sourceTree = "<group>"; };
 		CF0000000000000000000014 /* AGENTS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = AGENTS.md; sourceTree = "<group>"; };
 		CF0000000000000000000015 /* README.zh-TW.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "README.zh-TW.md"; sourceTree = "<group>"; };
+		CF0000000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Config/Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -32,6 +34,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CF0000000000000000000020 /* CaptionFitterCore in Frameworks */,
+				CF0000000000000000000023 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -45,6 +48,7 @@
 				CF0000000000000000000015 /* README.zh-TW.md */,
 				CF0000000000000000000014 /* AGENTS.md */,
 				CF0000000000000000000011 /* App */,
+				CF0000000000000000000016 /* Info.plist */,
 				CF0000000000000000000013 /* CaptionFitterCore */,
 				CF0000000000000000000002 /* Products */,
 			);
@@ -79,6 +83,7 @@
 			name = CaptionFitter;
 			packageProductDependencies = (
 				CF0000000000000000000021 /* CaptionFitterCore */,
+				CF0000000000000000000024 /* Sparkle */,
 			);
 			productName = CaptionFitter;
 			productReference = CF0000000000000000000010 /* CaptionFitter.app */;
@@ -111,6 +116,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				CF0000000000000000000022 /* XCLocalSwiftPackageReference "Packages/CaptionFitterCore" */,
+				CF0000000000000000000025 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = CF0000000000000000000002 /* Products */;
@@ -256,6 +262,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = CaptionFitter;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -286,6 +293,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = CaptionFitter;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -333,10 +341,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		CF0000000000000000000025 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		CF0000000000000000000021 /* CaptionFitterCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = CaptionFitterCore;
+		};
+		CF0000000000000000000024 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CF0000000000000000000025 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
