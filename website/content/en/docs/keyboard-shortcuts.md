@@ -1,7 +1,7 @@
 ---
 title: Keyboard shortcuts
 description: Keys for playback, aligning, editing, and exporting.
-order: 6
+order: 7
 ---
 
 ## Playback
@@ -34,6 +34,6 @@ You can also click the preview to play or pause.
 
 While you're typing subtitle text, the arrow keys move the cursor and select text instead of moving the playhead.
 
-The playback keys also don't work before a file is opened, or while the Export window is open.
+The playback keys also don't work before a file is opened, or while the Export or Translate Subtitles window is open.
 
 Settings › **General** › **Keyboard Shortcuts** lists the playback keys too.

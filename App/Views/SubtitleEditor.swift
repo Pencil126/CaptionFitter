@@ -36,59 +36,84 @@ struct SubtitleEditor: View {
     }
 
     /// Buttons show their titles when there is room and only their icons when the pane is
-    /// narrow, so the row never wraps (English titles are longer than Chinese ones).
+    /// narrow, so the row never wraps (English titles are longer than Chinese ones). The
+    /// editing buttons, whose icons are familiar, give up their titles first.
     private var toolbar: some View {
         ViewThatFits(in: .horizontal) {
-            toolbarRow.labelStyle(.titleAndIcon)
-            toolbarRow.labelStyle(.iconOnly)
+            toolbarRow(editTitles: true, secondaryTitles: true)
+            toolbarRow(editTitles: false, secondaryTitles: true)
+            toolbarRow(editTitles: false, secondaryTitles: false)
         }
     }
 
-    private var toolbarRow: some View {
+    private func toolbarRow(editTitles: Bool, secondaryTitles: Bool) -> some View {
         @Bindable var model = model
-        return HStack(spacing: 12) {
-            Button {
-                model.addLine(undoManager: undoManager)
-            } label: {
-                Label("Add", systemImage: "plus")
-            }
-            .disabled(model.mediaURL == nil)
-            .help("Add a subtitle line")
+        return HStack(spacing: secondaryTitles ? 12 : 9) {
+            Group {
+                Button {
+                    model.addLine(undoManager: undoManager)
+                } label: {
+                    Label("Add", systemImage: "plus")
+                }
+                .disabled(model.mediaURL == nil)
+                .help("Add a subtitle line")
 
-            Button {
-                model.splitSelected(undoManager: undoManager)
-            } label: {
-                Label("Split", systemImage: "scissors")
-            }
-            .disabled(model.selection == nil)
-            .help("Split the selected subtitle at the playhead, or in the middle when the playhead is outside it")
+                Button {
+                    model.splitSelected(undoManager: undoManager)
+                } label: {
+                    Label("Split", systemImage: "scissors")
+                }
+                .disabled(model.selection == nil)
+                .help("Split the selected subtitle at the playhead, or in the middle when the playhead is outside it")
 
-            Button {
-                model.mergeSelectedWithNext(undoManager: undoManager)
-            } label: {
-                Label("Merge", systemImage: "arrow.triangle.merge")
-            }
-            .disabled(model.selection == nil)
-            .help("Merge the selected subtitle with the next one")
+                Button {
+                    model.mergeSelectedWithNext(undoManager: undoManager)
+                } label: {
+                    Label("Merge", systemImage: "arrow.triangle.merge")
+                }
+                .disabled(model.selection == nil)
+                .help("Merge the selected subtitle with the next one")
 
-            Button(role: .destructive) {
-                model.deleteSelected(undoManager: undoManager)
-            } label: {
-                Label("Delete", systemImage: "trash")
+                Button(role: .destructive) {
+                    model.deleteSelected(undoManager: undoManager)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .disabled(model.selection == nil)
+                .help("Delete the selected subtitle")
+
+                Divider().frame(height: 16)
+
+                Button {
+                    showShift.toggle()
+                } label: {
+                    Label("Shift All", systemImage: "arrow.left.and.right")
+                }
+                .disabled(model.document.lines.isEmpty)
+                .help("Move All Subtitles Earlier or Later")
+                .popover(isPresented: $showShift, arrowEdge: .bottom) { shiftPopover }
             }
-            .disabled(model.selection == nil)
-            .help("Delete the selected subtitle")
+            .labelStyle(OptionalTitleLabelStyle(showsTitle: editTitles))
 
             Divider().frame(height: 16)
 
-            Button {
-                showShift.toggle()
-            } label: {
-                Label("Shift All", systemImage: "arrow.left.and.right")
+            Group {
+                Toggle(isOn: $model.showsSecondary) {
+                    Label("Secondary Subtitles", systemImage: "captions.bubble")
+                }
+                .toggleStyle(.button)
+                .tint(.brandGlyph)
+                .help("Show a second subtitle for each line, such as its translation, in the list and the preview")
+
+                Button {
+                    model.showTranslation = true
+                } label: {
+                    Label("Translate…", systemImage: "translate")
+                }
+                .disabled(model.document.lines.isEmpty || model.isWorking)
+                .help("Translate the subtitles and show the translation as secondary subtitles")
             }
-            .disabled(model.document.lines.isEmpty)
-            .help("Move All Subtitles Earlier or Later")
-            .popover(isPresented: $showShift, arrowEdge: .bottom) { shiftPopover }
+            .labelStyle(OptionalTitleLabelStyle(showsTitle: secondaryTitles))
 
             Spacer(minLength: 8)
 
@@ -172,6 +197,26 @@ struct SubtitleEditor: View {
                 withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(newValue, anchor: .center) }
             }
             .onDeleteCommand { model.deleteSelected(undoManager: undoManager) }
+            .contextMenu(forSelectionType: SubtitleLine.ID.self) { ids in
+                if model.showsSecondary, let id = ids.first, let line = model.document.lines.first(where: { $0.id == id }) {
+                    Button("Apply Secondary Subtitle to Identical Lines") {
+                        model.edit("Edit Secondary Subtitles", undoManager: undoManager) { $0.copySecondaryTextToMatchingLines(from: id) }
+                    }
+                    .disabled(model.document.linesMatching(id).allSatisfy { $0.secondaryText == line.secondaryText })
+                }
+            }
+        }
+    }
+}
+
+private struct OptionalTitleLabelStyle: LabelStyle {
+    let showsTitle: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if showsTitle {
+            Label(configuration).labelStyle(.titleAndIcon)
+        } else {
+            Label(configuration).labelStyle(.iconOnly)
         }
     }
 }
@@ -286,12 +331,14 @@ private struct UnscriptedRegionRow: View {
 }
 
 private struct SubtitleRow: View {
+    private enum TextKind { case main, secondary }
+
     @Environment(AppModel.self) private var model
     @Environment(\.undoManager) private var undoManager
     let index: Int
     let line: SubtitleLine
     let isPlaying: Bool
-    @FocusState private var textFocused: Bool
+    @FocusState private var focusedText: TextKind?
     @State private var hovering = false
     @State private var hoveringMarker = false
 
@@ -334,20 +381,34 @@ private struct SubtitleRow: View {
             .foregroundStyle(.secondary)
             .frame(width: 150, alignment: .leading)
 
-            TextField("Subtitle text", text: Binding(
-                get: { line.text },
-                set: { newValue in
-                    model.edit("Edit Text", undoManager: undoManager, coalesceKey: "text-\(line.id)") {
-                        $0.setText(newValue, for: line.id)
+            VStack(alignment: .leading, spacing: 3) {
+                TextField("Subtitle text", text: Binding(
+                    get: { line.text },
+                    set: { newValue in
+                        model.edit("Edit Text", undoManager: undoManager, coalesceKey: "text-\(line.id)") {
+                            $0.setText(newValue, for: line.id)
+                        }
                     }
+                ))
+                .focused($focusedText, equals: .main)
+                if model.showsSecondary {
+                    TextField("Secondary subtitle text", text: Binding(
+                        get: { line.secondaryText },
+                        set: { newValue in
+                            model.edit("Edit Secondary Subtitles", undoManager: undoManager, coalesceKey: "secondary-\(line.id)") {
+                                $0.setSecondaryText(newValue, for: line.id)
+                            }
+                        }
+                    ), prompt: Text("Secondary subtitle text").foregroundStyle(.quaternary))
+                    .foregroundStyle(.secondary)
+                    .focused($focusedText, equals: .secondary)
                 }
-            ))
+            }
             .textFieldStyle(.plain)
             .fontWeight(isPlaying ? .semibold : .regular)
-            .focused($textFocused)
             // Clicking straight into the text also selects the row, so the timing controls follow.
-            .onChange(of: textFocused) { _, focused in
-                if focused, model.selection != line.id { model.selection = line.id }
+            .onChange(of: focusedText) { _, focused in
+                if focused != nil, model.selection != line.id { model.selection = line.id }
             }
         }
         .monospacedDigit()

@@ -1,7 +1,7 @@
 ---
 title: Speech models
 description: Download, delete, and choose the speech models that recognize speech on your Mac.
-order: 7
+order: 8
 ---
 
 Speech models recognize speech on your Mac; your video is never uploaded. Larger models are more accurate but take longer to download and run. You need at least one model to align subtitles.

@@ -46,6 +46,8 @@ The main window has the setup panel on the left, the preview at the top right, a
 5. **Review.** Check the marked lines in the subtitle editor. See the Review and edit page.
 6. **Export.** Click **Export** in the toolbar (⌘E). See the Export page.
 
+To show a translation as well, add secondary subtitles before you export. See the Secondary subtitles and translation page.
+
 The first time you align after opening the app or switching models, the speech model has to load, so it takes a little longer.
 
 If you click **Align Subtitles** before downloading a model, the app shows **No Speech Model Downloaded**; click **Manage Models** to go to the download list.

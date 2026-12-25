@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.undoManager) private var undoManager
     @State private var showStyle = false
 
     var body: some View {
@@ -45,6 +46,10 @@ struct ContentView: View {
         }
         .sheet(isPresented: $model.showExport) {
             ExportSheet()
+                .environment(model)
+        }
+        .sheet(isPresented: $model.showTranslation) {
+            TranslationSheet(undoManager: undoManager)
                 .environment(model)
         }
         .background {

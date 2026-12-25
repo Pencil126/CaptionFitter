@@ -268,6 +268,191 @@ private func words(_ text: String, start: Double = 0, step: Double = 0.5) -> [Ti
     }
 }
 
+@Suite struct SecondarySubtitleTests {
+    private func line(_ text: String, _ secondary: String = "", start: Double = 0, end: Double = 2) -> SubtitleLine {
+        SubtitleLine(start: start, end: end, text: text, secondaryText: secondary)
+    }
+
+    @Test func splitCutsTheSecondaryTextAtTheSameShare() {
+        var doc = SubtitleDocument(lines: [line("雨が降る 街を歩く", "The rain falls, I walk the streets")])
+        doc.split(doc.lines[0].id)
+        #expect(doc.lines.map(\.text) == ["雨が降る", "街を歩く"])
+        #expect(doc.lines.map(\.secondaryText) == ["The rain falls,", "I walk the streets"])
+    }
+
+    @Test func splitKeepsWordsWhole() {
+        // No space or comma near the middle: the cut goes to the end of a word.
+        let (first, second) = ScriptSegmenter.cut("今天下午我們一起去圖書館讀書", near: 0.5)
+        #expect(first + second == "今天下午我們一起去圖書館讀書")
+        #expect(["今天下午我們", "今天下午我們一起", "今天下午我們一起去"].contains(first))
+        #expect(ScriptSegmenter.cut("", near: 0.5) == ("", ""))
+        #expect(ScriptSegmenter.cut("好", near: 0.5) == ("好", ""))
+        #expect(ScriptSegmenter.cut("one two three four", near: 0.99) == ("one two three", "four"))
+    }
+
+    @Test func mergeJoinsBothTexts() {
+        var doc = SubtitleDocument(lines: [line("雨が降る", "The rain falls"), line("街を歩く", "I walk", start: 2, end: 4)])
+        doc.mergeWithNext(doc.lines[0].id)
+        #expect(doc.lines.map(\.text) == ["雨が降る街を歩く"])
+        #expect(doc.lines.map(\.secondaryText) == ["The rain falls I walk"])
+    }
+
+    @Test func joiningPutsSpacesWhereTheLanguageUsesThem() {
+        #expect(ScriptSegmenter.join("비가 와요", "우산이 없어요") == "비가 와요 우산이 없어요")
+        #expect(ScriptSegmenter.join("un café", "élégant") == "un café élégant")
+        #expect(ScriptSegmenter.join("下雨了", "帶傘") == "下雨了帶傘")
+        #expect(ScriptSegmenter.join("Plan", "很好") == "Plan很好")
+        #expect(ScriptSegmenter.join("“走吧。”", "“好。”") == "“走吧。”“好。”")
+        #expect(ScriptSegmenter.join("等等…", "什麼") == "等等…什麼")
+        #expect(ScriptSegmenter.join("“Let’s go.”", "“Okay.”") == "“Let’s go.” “Okay.”")
+        #expect(ScriptSegmenter.join("", "a") == "a")
+        #expect(ScriptSegmenter.join("a", "") == "a")
+    }
+
+    @Test func secondaryTextIsSetByLine() {
+        var doc = SubtitleDocument(lines: [line("a"), line("b", "old"), line("c", "kept")])
+        #expect(doc.hasSecondaryText)
+        doc.setSecondaryTexts([doc.lines[0].id: "A", doc.lines[1].id: "B", UUID(): "gone"])
+        #expect(doc.lines.map(\.secondaryText) == ["A", "B", "kept"])
+        #expect(!SubtitleDocument(lines: [line("a", "  ")]).hasSecondaryText)
+    }
+
+    @Test func linesEditedMeanwhileKeepTheirText() {
+        var doc = SubtitleDocument(lines: [line("a"), line("b"), line("c"), line("d")])
+        let earlier = doc
+        doc.setText("b, corrected", for: doc.lines[1].id)
+        doc.setSecondaryText("typed", for: doc.lines[2].id)
+        doc.setEnd(9, for: doc.lines[3].id)
+        let texts = Dictionary(uniqueKeysWithValues: doc.lines.map { ($0.id, "translation") })
+        doc.setSecondaryTexts(texts, unlessEditedSince: earlier)
+        #expect(doc.lines.map(\.secondaryText) == ["translation", "", "typed", "translation"])
+    }
+
+    @Test func repeatedLinesCanShareATranslation() {
+        var doc = SubtitleDocument(lines: [line("Hold on, now", "撐住"), line("other", "別的"), line("hold on now"), line("♪"), line("♪")])
+        #expect(doc.linesMatching(doc.lines[0].id).map(\.text) == ["hold on now"])
+        doc.copySecondaryTextToMatchingLines(from: doc.lines[0].id)
+        #expect(doc.lines.map(\.secondaryText) == ["撐住", "別的", "撐住", "", ""])
+        #expect(doc.linesMatching(doc.lines[3].id).count == 1)
+    }
+
+    @Test func aligningAgainKeepsTranslations() {
+        let before = SubtitleDocument(lines: [
+            line("first line", "第一行"), line("chorus", "副歌一"), line("second line", "第二行"), line("chorus", "副歌二"), line("third line", ""),
+        ])
+        // Retimed, punctuation changed, a line added and one removed.
+        var after = SubtitleDocument(lines: [
+            line("First line!"), line("brand new"), line("chorus"), line("chorus"), line("third line"), line("chorus"),
+        ])
+        after.carryOverSecondaryText(from: before)
+        #expect(after.lines.map(\.secondaryText) == ["第一行", "", "副歌一", "副歌二", "", "副歌一"])
+
+        var unrelated = SubtitleDocument(lines: [line("something else")])
+        unrelated.carryOverSecondaryText(from: before)
+        #expect(!unrelated.hasSecondaryText)
+    }
+
+    @Test func tracksPickWhichTextIsShown() {
+        let lines = [line("main", "second"), line("only main")]
+        #expect(lines.showing(.both) == lines)
+        #expect(lines.showing(.main).map { [$0.text, $0.secondaryText] } == [["main", ""], ["only main", ""]])
+        #expect(lines.showing(.secondary).map { [$0.text, $0.secondaryText] } == [["second", ""], ["", ""]])
+    }
+
+    @Test func srtHasOneRowPerTrackInStackingOrder() {
+        let lines = [line("main", "second", start: 1, end: 2), line("only main", start: 3, end: 4)]
+        func texts(_ srt: String) -> [String] { SRTWriter.parse(srt).map(\.text) }
+        #expect(texts(SRTWriter.string(from: lines)) == ["main\nsecond", "only main"])
+        #expect(texts(SRTWriter.string(from: lines, placement: .above)) == ["second\nmain", "only main"])
+        #expect(texts(SRTWriter.string(from: lines.showing(.main))) == ["main", "only main"])
+        // Lines without a translation are left out, not written as empty blocks.
+        #expect(texts(SRTWriter.string(from: lines.showing(.secondary))) == ["second"])
+    }
+}
+
+@Suite struct SecondaryStyleTests {
+    private let size = CGSize(width: 1280, height: 720)
+
+    @Test func followsTheMainStyleUntilCustomized() throws {
+        let main = SubtitleStyle(fontName: "Helvetica Neue", fontScale: 0.06, textColor: .black)
+        var secondary = SecondarySubtitleStyle()
+        #expect(secondary.placement == .below)
+        #expect(secondary.textStyle(main: main).fontName == "Helvetica Neue")
+        #expect(abs(secondary.textStyle(main: main).fontScale - 0.042) < 0.0001)
+        secondary.custom = SubtitleStyle(fontScale: 0.08)
+        #expect(secondary.textStyle(main: main) == SubtitleStyle(fontScale: 0.08))
+
+        let again = try JSONDecoder().decode(SecondarySubtitleStyle.self, from: JSONEncoder().encode(secondary))
+        #expect(again == secondary)
+        // Settings saved without a field still load.
+        #expect(try JSONDecoder().decode(SecondarySubtitleStyle.self, from: Data("{}".utf8)) == SecondarySubtitleStyle())
+    }
+
+    @Test func bothSubtitlesStayInsideThePicture() throws {
+        for placement in SecondarySubtitleStyle.Placement.allCases {
+            for position in [0.0, 0.5, 1.0] {
+                let rendered = try #require(SubtitleRenderer.render(
+                    text: "主字幕", style: SubtitleStyle(outlineScale: 0.2, shadow: .strong, verticalPosition: position),
+                    secondaryText: "A secondary subtitle long enough to need a second row, because it goes on and on and on past the edge",
+                    secondaryStyle: SecondarySubtitleStyle(placement: placement), videoSize: size
+                ))
+                #expect(rendered.frame.minY >= 0 && rendered.frame.maxY <= size.height)
+                #expect(rendered.frame.minX >= 0 && rendered.frame.maxX <= size.width)
+            }
+        }
+    }
+
+    /// Red main text over blue secondary text; returns the rows (from the top) each covers.
+    private func rows(_ secondaryText: String, _ placement: SecondarySubtitleStyle.Placement) throws -> (main: ClosedRange<Double>, secondary: ClosedRange<Double>?) {
+        let blue = SubtitleStyle(fontScale: 0.035, textColor: RGBAColor(red: 0, green: 0, blue: 1))
+        let rendered = try #require(SubtitleRenderer.render(
+            text: "主字幕", style: SubtitleStyle(textColor: RGBAColor(red: 1, green: 0, blue: 0)),
+            secondaryText: secondaryText, secondaryStyle: SecondarySubtitleStyle(placement: placement, custom: blue), videoSize: size
+        ))
+        let image = rendered.image
+        var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = try #require(CGContext(
+            data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        var red: [Int] = [], blueRows: [Int] = []
+        for index in stride(from: 0, to: pixels.count, by: 4) where pixels[index + 3] > 200 {
+            if pixels[index] > 200 { red.append(index / 4 / image.width) }
+            if pixels[index + 2] > 200 { blueRows.append(index / 4 / image.width) }
+        }
+        let top = size.height - rendered.frame.maxY
+        func range(_ rows: [Int]) -> ClosedRange<Double>? {
+            guard let low = rows.min(), let high = rows.max() else { return nil }
+            return (top + Double(low))...(top + Double(high))
+        }
+        return (try #require(range(red)), range(blueRows))
+    }
+
+    @Test func subtitlesAreStackedWithoutOverlapping() throws {
+        let below = try rows("副字幕", .below)
+        #expect(below.main.upperBound < (try #require(below.secondary)).lowerBound)
+        let above = try rows("副字幕", .above)
+        #expect((try #require(above.secondary)).upperBound < above.main.lowerBound)
+    }
+
+    @Test func mainSubtitleStaysPutWhenALineHasNoTranslation() throws {
+        for placement in SecondarySubtitleStyle.Placement.allCases {
+            let with = try rows("副字幕", placement), without = try rows("", placement)
+            #expect(with.main == without.main)
+            #expect(without.secondary == nil)
+        }
+    }
+
+    @Test func nothingIsDrawnForAnEmptyLine() {
+        let style = SecondarySubtitleStyle()
+        #expect(SubtitleRenderer.render(text: " ", style: SubtitleStyle(), secondaryText: "", secondaryStyle: style, videoSize: size) == nil)
+        #expect(SubtitleRenderer.render(text: "", style: SubtitleStyle(), secondaryText: "副字幕", secondaryStyle: style, videoSize: size) != nil)
+        // Left out altogether when the secondary subtitle isn't shown.
+        #expect(SubtitleRenderer.render(text: "", style: SubtitleStyle(), secondaryText: "副字幕", videoSize: size) == nil)
+    }
+}
+
 @Suite struct AlignmentReportTests {
     @Test func warnsWhenManyLinesAreDoubtfulOrScriptEndsEarly() {
         let lines = [

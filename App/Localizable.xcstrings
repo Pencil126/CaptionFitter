@@ -4,6 +4,17 @@
     "" : {
       "shouldTranslate" : false
     },
+    "-secondary" : {
+      "comment" : "Suffix added to the file name when exporting only the secondary subtitles",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "-副字幕"
+          }
+        }
+      }
+    },
     "-subtitled" : {
       "comment" : "Suffix added to the video's file name when exporting with subtitles",
       "localizations" : {
@@ -85,6 +96,34 @@
         }
       }
     },
+    "%lld lines couldn't be translated and were left empty. Write them yourself, or choose Translate again to fill them in another way." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld line couldn't be translated and was left empty. Write it yourself, or choose Translate again to fill it in another way."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lines couldn't be translated and were left empty. Write them yourself, or choose Translate again to fill them in another way."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %lld 行無法翻譯，已留空。可以自行輸入，或再按一次「翻譯」，改用其他方式補上。"
+          }
+        }
+      }
+    },
     "%lld lines, %lld to review" : {
       "localizations" : {
         "en" : {
@@ -119,6 +158,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$lld 行，%2$lld 行待檢查"
+          }
+        }
+      }
+    },
+    "%lld of %lld lines matched" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已對上 %1$lld／%2$lld 行"
+          }
+        }
+      }
+    },
+    "%lld rows were pasted, but %lld lines need a translation. Add or remove rows until each one is next to its line." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上的內容有 %1$lld 行，但需要翻譯的字幕有 %2$lld 行。請增減貼上的內容，直到每一行都對齊。"
           }
         }
       }
@@ -210,6 +269,16 @@
         }
       }
     },
+    "Above Main" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主字幕上方"
+          }
+        }
+      }
+    },
     "Add" : {
       "localizations" : {
         "zh-Hant" : {
@@ -281,12 +350,42 @@
         }
       }
     },
+    "Apple Intelligence doesn't support %@. Choose Paste a Translation instead." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence 不支援%@，請改用「貼上翻譯」。"
+          }
+        }
+      }
+    },
+    "Apple Intelligence translates the subtitles on this Mac, and nothing is uploaded. The result is a first draft, so check every line. For a better translation, choose Paste a Translation." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 Apple Intelligence 在這台 Mac 上翻譯，不會上傳任何內容。結果只是初稿，請逐行檢查。想要更好的翻譯，請改用「貼上翻譯」。"
+          }
+        }
+      }
+    },
     "Apply" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "套用"
+          }
+        }
+      }
+    },
+    "Apply Secondary Subtitle to Identical Lines" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將副字幕套用到相同的行"
           }
         }
       }
@@ -383,6 +482,27 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "倒退 %lld 秒（⇧←）"
+          }
+        }
+      }
+    },
+    "Background" : {
+      "comment" : "What the user knows about the subtitles, to get a better translation",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景說明"
+          }
+        }
+      }
+    },
+    "Below Main" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主字幕下方"
           }
         }
       }
@@ -529,6 +649,16 @@
         }
       }
     },
+    "Can't translate the subtitles: %@" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法翻譯字幕：%@"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "zh-Hant" : {
@@ -659,6 +789,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "內容"
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已複製"
+          }
+        }
+      }
+    },
+    "Copy Prompt" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製提示詞"
           }
         }
       }
@@ -794,6 +944,16 @@
         }
       }
     },
+    "Edit Secondary Subtitles" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改副字幕"
+          }
+        }
+      }
+    },
     "Edit Text" : {
       "localizations" : {
         "zh-Hant" : {
@@ -820,6 +980,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "英文字型"
+          }
+        }
+      }
+    },
+    "Every line already has a secondary subtitle. Turn off “Only fill in empty lines” to translate them again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每一行都已經有副字幕。要重新翻譯，請關閉「只補空白的行」。"
           }
         }
       }
@@ -1043,6 +1213,16 @@
         }
       }
     },
+    "Lines without a secondary subtitle are left out when only secondary subtitles are exported" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只輸出副字幕時，會略過沒有副字幕的行"
+          }
+        }
+      }
+    },
     "Loading speech model…" : {
       "localizations" : {
         "zh-Hant" : {
@@ -1060,6 +1240,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋歌詞"
+          }
+        }
+      }
+    },
+    "macOS is still preparing the Apple Intelligence model. Try again later, or choose Paste a Translation." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 還在準備 Apple Intelligence 的模型，請稍後再試，或改用「貼上翻譯」。"
+          }
+        }
+      }
+    },
+    "Main and secondary" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主字幕與副字幕"
+          }
+        }
+      }
+    },
+    "Main only" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有主字幕"
+          }
+        }
+      }
+    },
+    "Main Subtitles" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主字幕"
           }
         }
       }
@@ -1141,6 +1361,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "把所選字幕與下一行合併"
+          }
+        }
+      }
+    },
+    "Method" : {
+      "comment" : "How to translate the subtitles: on this Mac, or by pasting a translation",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方式"
           }
         }
       }
@@ -1265,6 +1496,16 @@
         }
       }
     },
+    "No translation found" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有對到翻譯"
+          }
+        }
+      }
+    },
     "No Video or Audio Selected" : {
       "localizations" : {
         "zh-Hant" : {
@@ -1312,6 +1553,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "好"
+          }
+        }
+      }
+    },
+    "On This Mac" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機翻譯"
+          }
+        }
+      }
+    },
+    "Only fill in empty lines" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只補空白的行"
           }
         }
       }
@@ -1428,12 +1689,52 @@
         }
       }
     },
+    "Paste a Translation" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上翻譯"
+          }
+        }
+      }
+    },
+    "Paste the prompt into ChatGPT, Claude, Gemini or another AI, then copy its answer and paste it below. You can also paste a translation you already have." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把提示詞貼到 ChatGPT、Claude、Gemini 等 AI，再把它的回覆複製回來貼在下方。也可以直接貼上現成的翻譯。"
+          }
+        }
+      }
+    },
     "Paste the transcript here…" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "在這裡貼上逐字稿…"
+          }
+        }
+      }
+    },
+    "Paste the translation here…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在這裡貼上翻譯…"
+          }
+        }
+      }
+    },
+    "Placement" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "位置"
           }
         }
       }
@@ -1649,6 +1950,16 @@
         }
       }
     },
+    "Same as the original, left empty" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與原文相同，留空"
+          }
+        }
+      }
+    },
     "Same length" : {
       "localizations" : {
         "zh-Hant" : {
@@ -1719,6 +2030,36 @@
         }
       }
     },
+    "Secondary only" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有副字幕"
+          }
+        }
+      }
+    },
+    "Secondary subtitle text" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "副字幕文字"
+          }
+        }
+      }
+    },
+    "Secondary Subtitles" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "副字幕"
+          }
+        }
+      }
+    },
     "Seconds" : {
       "localizations" : {
         "zh-Hant" : {
@@ -1776,6 +2117,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "整體平移"
+          }
+        }
+      }
+    },
+    "Show a second subtitle for each line, such as its translation, in the list and the preview" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在列表與預覽中顯示每一行的第二段字幕，例如翻譯"
           }
         }
       }
@@ -1973,6 +2324,16 @@
         }
       }
     },
+    "Subtitles" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕"
+          }
+        }
+      }
+    },
     "Text Color" : {
       "localizations" : {
         "zh-Hant" : {
@@ -2043,12 +2404,52 @@
         }
       }
     },
+    "The model on this Mac declined to translate this text. Choose Paste a Translation instead." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 上的模型拒絕翻譯這段文字，請改用「貼上翻譯」。"
+          }
+        }
+      }
+    },
     "The original format (%@) can't be written, so the video will be exported as %@." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法輸出原始格式（%1$@），影片將以 %2$@ 輸出。"
+          }
+        }
+      }
+    },
+    "The pasted rows don't seem to be a translation of the lines next to them. Check that each translation is next to its line." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上的內容似乎不是旁邊這些字幕的翻譯。請確認每一行翻譯都在對應的字幕旁邊。"
+          }
+        }
+      }
+    },
+    "The position of the main subtitles moves both" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主字幕的高度會同時移動兩者"
+          }
+        }
+      }
+    },
+    "The subtitle lines are too long for the model on this Mac. Choose Paste a Translation instead." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕行太長，超出這台 Mac 上的模型能處理的長度，請改用「貼上翻譯」。"
           }
         }
       }
@@ -2089,6 +2490,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逐字稿是空的。"
+          }
+        }
+      }
+    },
+    "The video's language is %@ as well. Choose another language to translate into." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影片的語系也是%@，請選擇其他翻譯語言。"
           }
         }
       }
@@ -2144,12 +2555,32 @@
         }
       }
     },
+    "This Mac doesn't support Apple Intelligence. Choose Paste a Translation instead." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 不支援 Apple Intelligence，請改用「貼上翻譯」。"
+          }
+        }
+      }
+    },
     "This passage doesn't need subtitles" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "這一段不需要字幕"
+          }
+        }
+      }
+    },
+    "Title, who is speaking to whom, the mood… (optional)" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標題、人物關係、語氣…（選填）"
           }
         }
       }
@@ -2211,6 +2642,77 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逐字稿來源"
+          }
+        }
+      }
+    },
+    "Translate" : {
+      "comment" : "Button that starts translating the subtitles",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯"
+          }
+        }
+      }
+    },
+    "Translate Into" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯成"
+          }
+        }
+      }
+    },
+    "Translate Subtitles" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯字幕"
+          }
+        }
+      }
+    },
+    "Translate the subtitles and show the translation as secondary subtitles" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯字幕，並把翻譯顯示為副字幕"
+          }
+        }
+      }
+    },
+    "Translate…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯…"
+          }
+        }
+      }
+    },
+    "Translating subtitles…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻譯字幕…"
+          }
+        }
+      }
+    },
+    "Turn on Apple Intelligence in System Settings to translate on this Mac." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要在這台 Mac 上翻譯，請先在「系統設定」中開啟 Apple Intelligence。"
           }
         }
       }

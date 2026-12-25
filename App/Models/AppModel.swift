@@ -76,10 +76,23 @@ final class AppModel {
     private(set) var fillingRegionID: UnscriptedRegion.ID?
     var followPlayback = true
     var style: SubtitleStyle {
-        didSet {
-            if let data = try? JSONEncoder().encode(style) { UserDefaults.standard.set(data, forKey: "subtitleStyle") }
-        }
+        didSet { Self.save(style, forKey: "subtitleStyle") }
     }
+    /// Whether the list and the preview show the secondary subtitles.
+    var showsSecondary: Bool {
+        didSet { UserDefaults.standard.set(showsSecondary, forKey: "showsSecondarySubtitles") }
+    }
+    var secondaryStyle: SecondarySubtitleStyle {
+        didSet { Self.save(secondaryStyle, forKey: "secondarySubtitleStyle") }
+    }
+
+    // MARK: Translation
+
+    var showTranslation = false
+    /// Starts as the language the app is shown in. A choice lasts until the app quits.
+    var translationTargetID = SpeechLanguage.translationTarget(forLocalization: Bundle.main.preferredLocalizations.first).id
+    /// What the user says about the subtitles to get a better translation.
+    var translationBackground = ""
 
     // MARK: Work
 
@@ -101,12 +114,9 @@ final class AppModel {
 
     init() {
         languageID = UserDefaults.standard.string(forKey: "languageID") ?? SpeechLanguage.default.id
-        if let data = UserDefaults.standard.data(forKey: "subtitleStyle"),
-           let saved = try? JSONDecoder().decode(SubtitleStyle.self, from: data) {
-            style = saved
-        } else {
-            style = SubtitleStyle()
-        }
+        style = Self.saved(forKey: "subtitleStyle") ?? SubtitleStyle()
+        showsSecondary = UserDefaults.standard.bool(forKey: "showsSecondarySubtitles")
+        secondaryStyle = Self.saved(forKey: "secondarySubtitleStyle") ?? SecondarySubtitleStyle()
 
         FontCatalog.preload()
 
@@ -122,6 +132,14 @@ final class AppModel {
             let playing = player.rate != 0
             Task { @MainActor in self?.isPlaying = playing }
         }
+    }
+
+    private static func save(_ value: some Encodable, forKey key: String) {
+        if let data = try? JSONEncoder().encode(value) { UserDefaults.standard.set(data, forKey: key) }
+    }
+
+    private static func saved<Value: Decodable>(forKey key: String) -> Value? {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
     }
 
     var language: SpeechLanguage {
@@ -166,6 +184,7 @@ final class AppModel {
         selection = nil
         report = nil
         unscriptedRegions = []
+        translationBackground = ""
         errorMessage = nil
         lastCoalesceKey = nil
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
@@ -300,7 +319,6 @@ final class AppModel {
         let lines = scriptLines
         let maxWidth = maxLineWidth
         let scriptDuration = source == .lyrics ? selectedResult?.duration : nil
-        let previous = document
 
         player.pause()
         isWorking = true
@@ -357,7 +375,11 @@ final class AppModel {
                 }
                 try Task.checkCancellation()
 
-                document = SubtitleDocument(lines: result)
+                // Taken only now, because the subtitles can be edited in the meantime.
+                let previous = document
+                var aligned = SubtitleDocument(lines: result)
+                aligned.carryOverSecondaryText(from: previous)
+                document = aligned
                 unscriptedRegions = regions.map { UnscriptedRegion(range: $0) }
                 selection = nil
                 lastCoalesceKey = nil
@@ -505,20 +527,86 @@ final class AppModel {
         edit("Merge Subtitles", undoManager: undoManager) { $0.mergeWithNext(id) }
     }
 
+    // MARK: - Translating
+
+    /// The subtitles, ready to be translated into the chosen language.
+    func translationRequest(onlyMissing: Bool) -> TranslationRequest {
+        let source = language.code == nil ? SpeechLanguage.detect(in: document.lines.map(\.text)) : language
+        let target = SpeechLanguage.translationTargets.first { $0.id == translationTargetID } ?? .default
+        return TranslationRequest(
+            document, onlyMissing: onlyMissing, source: source, target: target, background: translationBackground
+        )
+    }
+
+    /// A title and an artist tell a model a lot, so they are filled in when the search has found them.
+    func suggestTranslationBackground() {
+        guard translationBackground.isEmpty, source == .lyrics, let result = selectedResult else { return }
+        translationBackground = [result.trackName, result.artistName].filter { !$0.isEmpty }.joined(separator: " – ")
+    }
+
+    /// - Parameters:
+    ///   - texts: translations by line number, as numbered in `request`.
+    ///   - earlier: the subtitles as they were when translating began. Lines edited since are left alone.
+    func applyTranslation(
+        _ texts: [Int: String], of request: TranslationRequest, madeFrom earlier: SubtitleDocument? = nil, undoManager: UndoManager?
+    ) {
+        var secondaryTexts: [SubtitleLine.ID: String] = [:]
+        for line in request.lines { secondaryTexts[line.id] = texts[line.number] }
+        edit("Translate Subtitles", undoManager: undoManager) { $0.setSecondaryTexts(secondaryTexts, unlessEditedSince: earlier) }
+        showsSecondary = true
+    }
+
+    /// Translates with the model built into macOS.
+    func translate(_ request: TranslationRequest, undoManager: UndoManager?) {
+        guard !isWorking else { return }
+        let earlier = document
+        isWorking = true
+        errorMessage = nil
+        workTitle = String(localized: "Translating subtitles…")
+        workProgress = 0
+
+        workTask = Task {
+            defer {
+                isWorking = false
+                workTask = nil
+            }
+            do {
+                let texts = try await OnDeviceTranslator().translate(request) { fraction in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isWorking else { return }
+                        self.workProgress = fraction
+                    }
+                }
+                applyTranslation(texts, of: request, madeFrom: earlier, undoManager: undoManager)
+                let missing = request.wanted.count - texts.count
+                if missing > 0 {
+                    errorMessage = String(localized: "\(missing) lines couldn't be translated and were left empty. Write them yourself, or choose Translate again to fill them in another way.")
+                }
+            } catch is CancellationError {
+                // Cancelled by the user; nothing was changed.
+            } catch {
+                if !Task.isCancelled { errorMessage = CoreMessages.message(for: error) }
+            }
+        }
+    }
+
     // MARK: - Export
 
     /// Asks where to save, then writes the subtitle file, the video, or both.
-    func export(_ content: ExportContent, options: VideoExportOptions) {
+    func export(_ content: ExportContent, tracks: SubtitleTracks, options: VideoExportOptions) {
         guard !document.lines.isEmpty, !isWorking, let mediaURL else { return }
         let wantsVideo = content != .srt && hasVideo
         let baseName = mediaURL.deletingPathExtension().lastPathComponent
         var directory = mediaURL.deletingLastPathComponent()
+        // Exporting each subtitle on its own must not suggest the same file twice.
+        let secondarySuffix = String(localized: "-secondary", comment: "Suffix added to the file name when exporting only the secondary subtitles")
 
         // Collect every destination first, so cancelling halfway writes nothing.
         var subtitleURL: URL?
         if content != .video || !hasVideo {
             let type = UTType(filenameExtension: "srt") ?? .plainText
-            guard let url = askDestination(type: type, name: baseName + ".srt", directory: directory, title: String(localized: "Save SRT Subtitle File")) else { return }
+            let name = baseName + (tracks == .secondary ? secondarySuffix : "") + ".srt"
+            guard let url = askDestination(type: type, name: name, directory: directory, title: String(localized: "Save SRT Subtitle File")) else { return }
             subtitleURL = url
             directory = url.deletingLastPathComponent()
         }
@@ -526,7 +614,10 @@ final class AppModel {
         if wantsVideo {
             // The file type follows the source, so the source's codec and audio fit as they are.
             let container = videoInfo.flatMap { SubtitleBurner.plan(for: $0, options: options) }?.container ?? .mp4
-            let name = baseName + String(localized: "-subtitled", comment: "Suffix added to the video's file name when exporting with subtitles") + "." + container.fileExtension
+            let suffix = tracks == .secondary
+                ? secondarySuffix
+                : String(localized: "-subtitled", comment: "Suffix added to the video's file name when exporting with subtitles")
+            let name = baseName + suffix + "." + container.fileExtension
             guard let url = askDestination(type: container == .mov ? .quickTimeMovie : .mpeg4Movie, name: name, directory: directory, title: String(localized: "Save Video with Subtitles")) else { return }
             guard url.standardizedFileURL != mediaURL.standardizedFileURL else {
                 errorMessage = String(localized: "The exported file can't replace the original video.")
@@ -535,9 +626,10 @@ final class AppModel {
             videoURL = url
         }
 
+        let lines = document.lines.showing(tracks)
         if let subtitleURL {
             do {
-                try SRTWriter.write(document.lines, to: subtitleURL)
+                try SRTWriter.write(lines, placement: secondaryStyle.placement, to: subtitleURL)
             } catch {
                 errorMessage = String(localized: "Can't save the SRT file: \(error.localizedDescription)")
                 return
@@ -548,8 +640,9 @@ final class AppModel {
             return
         }
 
-        let lines = document.lines
         let style = style
+        // A subtitle shown alone needs no room for the other one.
+        let secondaryStyle = tracks == .both ? secondaryStyle : nil
         player.pause()
         isWorking = true
         errorMessage = nil
@@ -562,7 +655,10 @@ final class AppModel {
                 workTask = nil
             }
             do {
-                try await SubtitleBurner.burn(lines: lines, style: style, source: mediaURL, destination: videoURL, options: options) { fraction in
+                try await SubtitleBurner.burn(
+                    lines: lines, style: style, secondaryStyle: secondaryStyle,
+                    source: mediaURL, destination: videoURL, options: options
+                ) { fraction in
                     Task { @MainActor [weak self] in
                         guard let self, self.isWorking else { return }
                         self.workProgress = fraction

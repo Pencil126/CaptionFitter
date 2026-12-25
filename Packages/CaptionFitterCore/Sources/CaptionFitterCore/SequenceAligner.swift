@@ -19,12 +19,35 @@ public enum SequenceAligner {
     /// Characters used for comparison only: lowercased, half-width, Traditional and
     /// Simplified Chinese unified, punctuation and whitespace removed.
     public static func comparisonCharacters(_ text: String) -> [Character] {
+        comparisonCharacters(text, unifyingChinese: true)
+    }
+
+    /// - Parameter unifyingChinese: false keeps Traditional and Simplified Chinese apart.
+    static func comparisonCharacters(_ text: String, unifyingChinese: Bool) -> [Character] {
         var value = text.lowercased()
         if let half = value.applyingTransform(.fullwidthToHalfwidth, reverse: false) { value = half }
-        if let simplified = value.applyingTransform(StringTransform(rawValue: "Traditional-Simplified"), reverse: false) {
+        if unifyingChinese,
+           let simplified = value.applyingTransform(StringTransform(rawValue: "Traditional-Simplified"), reverse: false) {
             value = simplified
         }
         return value.filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// Pairs up the elements two lists have in common, keeping both in order.
+    static func commonElements<Element: Hashable>(_ first: [Element], _ second: [Element]) -> [(first: Int, second: Int)] {
+        // Long lists with little in common take a lot of time and memory to compare as a whole.
+        let shared = Set(first).intersection(second)
+        let firstIndices = first.indices.filter { shared.contains(first[$0]) }
+        let secondIndices = second.indices.filter { shared.contains(second[$0]) }
+        var removed: Set<Int> = [], added: Set<Int> = []
+        for change in secondIndices.map({ second[$0] }).difference(from: firstIndices.map { first[$0] }) {
+            switch change {
+            case .remove(let offset, _, _): removed.insert(offset)
+            case .insert(let offset, _, _): added.insert(offset)
+            }
+        }
+        let kept = zip(firstIndices.indices.filter { !removed.contains($0) }, secondIndices.indices.filter { !added.contains($0) })
+        return kept.map { (first: firstIndices[$0.0], second: secondIndices[$0.1]) }
     }
 
     private struct TimedCharacter {

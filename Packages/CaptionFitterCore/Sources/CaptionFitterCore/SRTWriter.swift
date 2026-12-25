@@ -9,11 +9,14 @@ public enum SRTWriter {
         return String(format: "%02d:%02d:%02d,%03d", totalSeconds / 3600, (totalSeconds / 60) % 60, totalSeconds % 60, millis)
     }
 
-    public static func string(from lines: [SubtitleLine]) -> String {
+    /// A line with a secondary subtitle gets both, one row each, in the order they are stacked.
+    public static func string(from lines: [SubtitleLine], placement: SecondarySubtitleStyle.Placement = .below) -> String {
         var output = ""
         var number = 1
         for line in lines {
-            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            var rows = [line.text, line.secondaryText].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            if placement == .above { rows.reverse() }
+            let text = rows.filter { !$0.isEmpty }.joined(separator: "\n")
             // Lines without text or without a duration (not found in the audio) are left out.
             guard !text.isEmpty, line.end > line.start else { continue }
             output += "\(number)\n\(timestamp(line.start)) --> \(timestamp(line.end))\n\(text)\n\n"
@@ -22,8 +25,8 @@ public enum SRTWriter {
         return output
     }
 
-    public static func write(_ lines: [SubtitleLine], to url: URL) throws {
-        try string(from: lines).write(to: url, atomically: true, encoding: .utf8)
+    public static func write(_ lines: [SubtitleLine], placement: SecondarySubtitleStyle.Placement = .below, to url: URL) throws {
+        try string(from: lines, placement: placement).write(to: url, atomically: true, encoding: .utf8)
     }
 
     /// Reads SRT text back into subtitle lines. Malformed blocks are skipped.

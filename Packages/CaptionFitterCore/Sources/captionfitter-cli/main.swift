@@ -15,7 +15,12 @@ Usage:
   captionfitter-cli delete <model>                      Delete a downloaded model
   captionfitter-cli align <media> --script <transcript> [options]   Align a transcript into subtitles
   captionfitter-cli transcribe <media> [options]         Transcribe into subtitles without a transcript
+  captionfitter-cli translate --srt <SRT> [--to <language>] [--from <language>] [--background <text>] [--out <SRT>]
+      Translate subtitles with the model built into macOS. Defaults to Traditional Chinese
+      --print-prompt        Print the prompt for another AI instead
+      --answer <file>       Use that AI's answer, or any other translation, instead of the built-in model
   captionfitter-cli burn <video> --srt <SRT> --out <video>     Burn subtitles into a video
+      [--secondary <SRT>] [--secondary-above]   Lines from another file, such as a translation, shown together with them
       [--height 480|720|1080] [--fps 30|60] [--sdr] [--shadow none|soft|strong] [--position 0…1]
       Keeps the source's codec, bit depth and HDR where possible; --sdr converts HDR to SDR
 
@@ -88,6 +93,11 @@ func describe(_ warning: AlignmentReport.Warning) -> String {
     }
 }
 
+func language(_ id: String) -> SpeechLanguage {
+    guard let language = SpeechLanguage.all.first(where: { $0.id == id }) else { fail("Unsupported language: \(id)") }
+    return language
+}
+
 func printSummary(_ lines: [SubtitleLine], duration: Double) {
     let report = AlignmentReport(lines: lines, mediaDuration: duration)
     print("\(report.totalLines) lines: \(report.goodLines) matched, \(report.partialLines) partial, \(report.interpolatedLines) interpolated")
@@ -132,7 +142,7 @@ do {
         let asLyrics = flag("--lyrics")
         let showWords = flag("--words")
         guard let mediaPath = arguments.first else { fail(usage) }
-        guard let language = SpeechLanguage.all.first(where: { $0.id == languageID }) else { fail("Unsupported language: \(languageID)") }
+        let language = language(languageID)
 
         let media = URL(fileURLWithPath: mediaPath)
         let forced = !flag("--match")
@@ -199,9 +209,53 @@ do {
         printSummary(lines, duration: duration)
         print("Saved: \(destination.path)")
 
+    case "translate":
+        guard let srtPath = option("--srt") else { fail(usage) }
+        var document = SubtitleDocument(lines: SRTWriter.parse(try String(contentsOfFile: srtPath, encoding: .utf8)))
+        let source = option("--from").map(language) ?? SpeechLanguage.detect(in: document.lines.map(\.text))
+        let request = TranslationRequest(
+            document, onlyMissing: false, source: source, target: language(option("--to") ?? SpeechLanguage.default.id),
+            background: option("--background") ?? ""
+        )
+        if flag("--print-prompt") {
+            print(request.prompt)
+            exit(0)
+        }
+        let texts: [Int: String]
+        if let answerPath = option("--answer") {
+            let match = TranslationParser.match(try String(contentsOfFile: answerPath, encoding: .utf8), to: request)
+            if !match.unplaced.isEmpty { fail("\(match.unplaced.count) rows were found for \(request.wanted.count) lines.") }
+            texts = match.texts
+        } else {
+            let availability = OnDeviceTranslator.availability(for: request)
+            guard availability == .available else { fail("The built-in model can't be used: \(availability)") }
+            let started = Date()
+            texts = try await OnDeviceTranslator().translate(request) { _ in }
+            print(String(format: "Translated in %.1f s", Date().timeIntervalSince(started)))
+        }
+        for line in request.lines {
+            print("\(line.number). \(line.text)\n    \(texts[line.number].map { $0.isEmpty ? "(same)" : $0 } ?? "(missing)")")
+        }
+        print("\(texts.count) of \(request.wanted.count) lines translated")
+        if let out = option("--out") {
+            document.setSecondaryTexts(Dictionary(uniqueKeysWithValues: request.lines.compactMap { line in texts[line.number].map { (line.id, $0) } }))
+            try SRTWriter.write(document.lines.showing(.secondary), to: URL(fileURLWithPath: out))
+            print("Saved: \(out)")
+        }
+
     case "burn":
         guard let srtPath = option("--srt"), let out = option("--out"), let mediaPath = arguments.first else { fail(usage) }
-        let lines = SRTWriter.parse(try String(contentsOfFile: srtPath, encoding: .utf8))
+        var lines = SRTWriter.parse(try String(contentsOfFile: srtPath, encoding: .utf8))
+        var secondaryStyle: SecondarySubtitleStyle?
+        if let path = option("--secondary") {
+            let others = SRTWriter.parse(try String(contentsOfFile: path, encoding: .utf8))
+            for index in lines.indices {
+                let middle = (lines[index].start + lines[index].end) / 2
+                lines[index].secondaryText = others.first { $0.start <= middle && middle < $0.end }?.text ?? ""
+            }
+            secondaryStyle = SecondarySubtitleStyle()
+            if flag("--secondary-above") { secondaryStyle?.placement = .above }
+        }
         print("Burning in \(lines.count) subtitle lines…")
         var style = SubtitleStyle()
         if let name = option("--shadow"), let shadow = SubtitleStyle.Shadow(rawValue: name) { style.shadow = shadow }
@@ -223,7 +277,7 @@ do {
             }
         }
         try await SubtitleBurner.burn(
-            lines: lines, style: style,
+            lines: lines, style: style, secondaryStyle: secondaryStyle,
             source: source, destination: URL(fileURLWithPath: out), options: options
         ) { _ in }
         print("Saved: \(out)")

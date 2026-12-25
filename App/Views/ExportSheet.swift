@@ -9,6 +9,8 @@ struct ExportSheet: View {
     @AppStorage("exportResolution") private var resolutionRaw = VideoExportOptions.Resolution.original.rawValue
     @AppStorage("exportFrameRate") private var frameRateRaw = VideoExportOptions.FrameRate.original.rawValue
     @AppStorage("exportDynamicRange") private var dynamicRangeRaw = VideoExportOptions.DynamicRange.original.rawValue
+    /// nil until chosen: what the preview shows.
+    @State private var chosenTracks: SubtitleTracks?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -24,6 +26,15 @@ struct ExportSheet: View {
                 .pickerStyle(.radioGroup)
                 .brandTint()
                 .disabled(!model.hasVideo)
+
+                if model.document.hasSecondaryText {
+                    Picker("Subtitles", selection: Binding(get: { tracks }, set: { chosenTracks = $0 })) {
+                        Text("Main and secondary").tag(SubtitleTracks.both)
+                        Text("Main only").tag(SubtitleTracks.main)
+                        Text("Secondary only").tag(SubtitleTracks.secondary)
+                    }
+                    .help("Lines without a secondary subtitle are left out when only secondary subtitles are exported")
+                }
 
                 if let info = model.videoInfo, model.hasVideo {
                     Section {
@@ -76,10 +87,11 @@ struct ExportSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button {
                     let chosen = content.wrappedValue
+                    let tracks = tracks
                     let options = options
                     dismiss()
                     // Let the sheet close before the save dialog opens.
-                    DispatchQueue.main.async { model.export(chosen, options: options) }
+                    DispatchQueue.main.async { model.export(chosen, tracks: tracks, options: options) }
                 } label: {
                     BrandButtonLabel("Export…")
                 }
@@ -96,6 +108,11 @@ struct ExportSheet: View {
             get: { model.hasVideo ? ExportContent(rawValue: contentRaw) ?? .srt : .srt },
             set: { contentRaw = $0.rawValue }
         )
+    }
+
+    private var tracks: SubtitleTracks {
+        guard model.document.hasSecondaryText else { return .main }
+        return chosenTracks ?? (model.showsSecondary ? .both : .main)
     }
 
     /// The remembered choice, falling back to "original" when it does not apply to this video.
