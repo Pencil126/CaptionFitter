@@ -670,9 +670,10 @@ public enum SubtitleBurner {
                 }
             }
         } onCancel: {
-            session.reader.cancelReading()
+            session.stop()
         }
 
+        if session.isStopped { reader.cancelReading() }
         if Task.isCancelled {
             discard()
             throw CancellationError()
@@ -805,10 +806,20 @@ public enum SubtitleBurner {
 private final class WritingSession: @unchecked Sendable {
     let reader: AVAssetReader
     let writer: AVAssetWriter
+    private let lock = NSLock()
+    private var stopped = false
 
     init(reader: AVAssetReader, writer: AVAssetWriter) {
         self.reader = reader
         self.writer = writer
+    }
+
+    var isStopped: Bool { lock.withLock { stopped } }
+
+    /// Ends each track before its next sample. Cancelling the reader right away isn't safe:
+    /// a track that is just reading a sample may then wait for it forever.
+    func stop() {
+        lock.withLock { stopped = true }
     }
 }
 
@@ -834,7 +845,7 @@ private final class Pump: @unchecked Sendable {
             input.requestMediaDataWhenReady(on: queue) { [self] in
                 guard !finished else { return }
                 while input.isReadyForMoreMediaData {
-                    guard session.writer.status == .writing, let sample = output.copyNextSampleBuffer() else {
+                    guard session.writer.status == .writing, !session.isStopped, let sample = output.copyNextSampleBuffer() else {
                         // Ends normally, or after cancellation or a failure; the caller tells which.
                         if session.writer.status == .writing { input.markAsFinished() }
                         finished = true
@@ -846,7 +857,7 @@ private final class Pump: @unchecked Sendable {
                     }
                     if !input.append(sample) {
                         // The writer failed; stop the other tracks too instead of leaving them waiting.
-                        session.reader.cancelReading()
+                        session.stop()
                         finished = true
                         continuation.resume()
                         return

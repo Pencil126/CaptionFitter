@@ -712,6 +712,72 @@ private func words(_ text: String, start: Double = 0, step: Double = 0.5) -> [Ti
     }
 }
 
+@Suite struct ExportTests {
+    /// A video large enough that exporting it takes a moment.
+    private func makeVideo(at url: URL) async throws {
+        let size = CGSize(width: 1920, height: 1080)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Int(size.width), AVVideoHeightKey: Int(size.height),
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: Int(size.width), kCVPixelBufferHeightKey as String: Int(size.height),
+        ])
+        writer.add(input)
+        try #require(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var buffer: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, try #require(adaptor.pixelBufferPool), &buffer)
+        let frame = try #require(buffer)
+        for index in 0..<600 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+            adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 30))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        try #require(writer.status == .completed)
+    }
+
+    @Test func cancellingEndsTheExportAndRemovesTheFile() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("source.mp4")
+        try await makeVideo(at: source)
+        let lines = [SubtitleLine(start: 0, end: 20, text: "a")]
+
+        // Another size than the original's, and several times: only then did it get stuck, and not always.
+        for milliseconds in [50, 200, 400, 600] {
+            let destination = folder.appendingPathComponent("\(milliseconds).mp4")
+            let (results, ended) = AsyncStream.makeStream(of: Bool.self)
+            let export = Task {
+                do {
+                    try await SubtitleBurner.burn(
+                        lines: lines, style: SubtitleStyle(), source: source, destination: destination,
+                        options: VideoExportOptions(resolution: .p480)
+                    ) { _ in }
+                    ended.yield(false)
+                } catch {
+                    ended.yield(error is CancellationError)
+                }
+            }
+            try await Task.sleep(for: .milliseconds(milliseconds))
+            export.cancel()
+            // An export that is stuck can't be waited for, or the tests would be stuck too.
+            let timeout = Task {
+                try await Task.sleep(for: .seconds(10))
+                ended.yield(false)
+            }
+            var iterator = results.makeAsyncIterator()
+            let wasCancelled = await iterator.next()
+            timeout.cancel()
+            try #require(wasCancelled == true, "cancelled after \(milliseconds) ms")
+            #expect(!FileManager.default.fileExists(atPath: destination.path))
+        }
+    }
+}
+
 @Suite struct ReviewTests {
     @Test func markingALineReviewedClearsItsState() {
         var document = SubtitleDocument(lines: [
