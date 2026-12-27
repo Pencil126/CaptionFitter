@@ -197,10 +197,18 @@ public struct ProjectEntry: Identifiable, Equatable, Sendable {
     /// When it was moved to the Trash; nil if it isn't in there.
     public var trashed: Date?
     public var usage = DiskUsage()
+    /// When the picture was made; nil if there is none.
+    public var thumbnailDate: Date?
 
     public init(id: UUID, info: ProjectInfo? = nil) {
         self.id = id
         self.info = info
+    }
+
+    /// How many days are left until it is deleted, counting a part of a day as a whole one;
+    /// nil if it isn't in the Trash.
+    public func daysLeft(now: Date) -> Int? {
+        trashed.map { max(1, Int(($0.addingTimeInterval(ProjectStore.trashLifetime).timeIntervalSince(now) / (24 * 60 * 60)).rounded(.up))) }
     }
 }
 

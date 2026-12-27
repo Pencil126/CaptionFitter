@@ -19,7 +19,10 @@ final class ProjectLibrary {
         var isNew: Bool
     }
 
+    /// Also those in the Trash.
     private(set) var entries: [ProjectEntry] = []
+    /// When the list was read, which decides how many days are left for those in the Trash.
+    private(set) var lastRefresh = Date.now
     /// False until the list has been read for the first time.
     private(set) var isLoaded = false
     /// Why the projects can't be used; nil when they can.
@@ -30,6 +33,7 @@ final class ProjectLibrary {
     @ObservationIgnored private var problemsWhenOpened: [UUID: ProjectStore.StoreError] = [:]
     /// Counts the changes, to notice when a list that was just read is already out of date.
     @ObservationIgnored private var changeCount = 0
+    @ObservationIgnored private var thumbnailTasks: [UUID: Task<Void, Never>] = [:]
 
     init() {
         connect()
@@ -45,10 +49,12 @@ final class ProjectLibrary {
         }
     }
 
-    /// Reads the list again.
+    /// Reads the list again, and deletes what has been in the Trash long enough.
     func refresh() {
         guard let store else { return }
         Task {
+            // If that fails, the list says how many days are left, and it is tried again the next time.
+            if let deleted = try? await store.purge(now: .now) { forget(deleted) }
             do {
                 var found: [ProjectEntry]
                 var count: Int
@@ -60,6 +66,7 @@ final class ProjectLibrary {
                     found[index].problem = problemsWhenOpened[found[index].id]
                 }
                 entries = found
+                lastRefresh = .now
                 isLoaded = true
                 obstacle = nil
             } catch {
@@ -68,24 +75,36 @@ final class ProjectLibrary {
         }
     }
 
-    /// The project last edited of those made with this file.
+    /// The project last edited of those made with this file. One in the Trash only counts if there is no other.
     func project(madeWith file: MediaFile, except id: UUID?) -> ProjectEntry? {
-        entries
-            .filter { $0.id != id && $0.trashed == nil && $0.info?.media?.file.hasSameContent(as: file) == true }
+        let found = entries.filter { $0.id != id && $0.info?.media?.file.hasSameContent(as: file) == true }
+        let kept = found.filter { $0.trashed == nil }
+        return (kept.isEmpty ? found : kept)
             .max { ($0.info?.modified ?? .distantPast) < ($1.info?.modified ?? .distantPast) }
     }
 
-    /// Opening a project takes a few milliseconds, so this just waits for the disk.
+    /// Opening a project takes a few milliseconds, so this just waits for the disk. A project
+    /// in the Trash is put back first.
     func load(_ id: UUID) throws -> (content: ProjectContent, info: ProjectInfo) {
         var problem: ProjectStore.StoreError?
         defer {
             problemsWhenOpened[id] = problem
             if let index = entries.firstIndex(where: { $0.id == id }) { entries[index].problem = problem }
         }
+        let isInTrash = entries.contains { $0.id == id && $0.trashed != nil }
         do {
-            return try connected().sync { try $0.load(id) }
+            if isInTrash { changeCount += 1 }
+            return try connected().sync {
+                if isInTrash {
+                    // The list may be a moment behind. If the project isn't there either, loading it says so.
+                    do { try $0.putBack(id) } catch ProjectStore.StoreError.missing {}
+                }
+                return try $0.load(id)
+            }
         } catch {
             problem = error as? ProjectStore.StoreError ?? .unreadable(error.localizedDescription)
+            // It may have been put back all the same.
+            if isInTrash { refresh() }
             throw error
         }
     }
@@ -101,6 +120,77 @@ final class ProjectLibrary {
         let store = try connected()
         record(change)
         try store.sync { try $0.save(change.id, content: change.content, info: change.info, isNew: change.isNew) }
+    }
+
+    // MARK: - Changes in the list
+
+    func rename(_ id: UUID, to name: String) async throws {
+        try await change([id]) { try await $0.rename($1, to: name) }
+    }
+
+    func moveToTrash(_ ids: [UUID]) async throws {
+        try await change(ids) { try await $0.moveToTrash($1, now: .now) }
+    }
+
+    func putBack(_ ids: [UUID]) async throws {
+        try await change(ids) { try await $0.putBack($1) }
+    }
+
+    /// Deletes projects that are in the Trash.
+    func delete(_ ids: [UUID]) async throws {
+        try await change(ids) { [weak self] store, id in
+            try await store.delete(id)
+            await self?.forget([id])
+        }
+    }
+
+    /// Does something to each of the projects. One that fails doesn't stop the others.
+    private func change(_ ids: [UUID], _ work: (ProjectStore, UUID) async throws -> Void) async throws {
+        let store = try connected()
+        var firstError: Error?
+        for id in ids {
+            changeCount += 1
+            do { try await work(store, id) } catch { firstError = firstError ?? error }
+        }
+        refresh()
+        if let firstError { throw firstError }
+    }
+
+    /// Removes what is left elsewhere of projects that were deleted.
+    private func forget(_ ids: [UUID]) {
+        for id in ids { problemsWhenOpened[id] = nil }
+        AlignmentLog.delete(of: ids)
+    }
+
+    // MARK: - Pictures
+
+    func thumbnail(of id: UUID) async -> Data? {
+        await store?.thumbnail(of: id)
+    }
+
+    /// Makes the picture for the list from the project's file, or removes it if that has none.
+    /// - Parameter save: makes sure that the project is on disk.
+    func updateThumbnail(of id: UUID, from file: OpenedMedia, save: @escaping () async -> Void = {}) {
+        thumbnailTasks[id]?.cancel()
+        // An old picture doesn't stay until the new one is ready: if that never happens, because
+        // the app quits before, a missing one is made the next time the project is opened.
+        if let index = entries.firstIndex(where: { $0.id == id }), entries[index].thumbnailDate != nil {
+            changeCount += 1
+            try? store?.sync { try $0.setThumbnail(nil, of: id) }
+            entries[index].thumbnailDate = nil
+        }
+        thumbnailTasks[id] = Task {
+            let picture = file.media.hasVideo ? await Thumbnail.make(from: file.access.url) : nil
+            // The file can only be read for as long as this is there.
+            withExtendedLifetime(file) {}
+            await save()
+            guard !Task.isCancelled else { return }
+            thumbnailTasks[id] = nil
+            changeCount += 1
+            // The project may be gone by now, and the list works without pictures too.
+            try? await store?.setThumbnail(picture, of: id)
+            refresh()
+        }
     }
 
     private func record(_ change: Change) {

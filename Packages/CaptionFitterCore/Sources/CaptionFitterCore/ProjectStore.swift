@@ -6,6 +6,7 @@ import Foundation
 ///     tags.json
 ///     <id>/project.json     what the list shows
 ///     <id>/content.json     the transcript, the subtitles and the settings
+///     <id>/thumbnail.jpg    a frame of the video; missing if there is none
 ///     Trash/<id>/…          the same, and trashed.json with the time it was moved there
 ///
 /// Everything is done on a queue of its own, in the order of the calls: the user never waits
@@ -43,6 +44,7 @@ public actor ProjectStore {
     private enum FileName {
         static let info = "project.json"
         static let content = "content.json"
+        static let thumbnail = "thumbnail.jpg"
         static let trashed = "trashed.json"
         static let tags = "tags.json"
     }
@@ -117,6 +119,30 @@ public actor ProjectStore {
         } catch {
             if !isThere { try? FileManager.default.removeItem(at: project) }
             throw error
+        }
+    }
+
+    /// Gives a project another name without opening it.
+    /// - Parameter name: if it is blank, the project is called what its video is called.
+    public func rename(_ id: UUID, to name: String) throws {
+        var info = try info(in: existing(id, in: folder))
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        info.customName = name.isEmpty ? nil : name
+        try save(id, info: info)
+    }
+
+    /// The picture for the list, also of a project in the Trash; nil if there is none.
+    public func thumbnail(of id: UUID) -> Data? {
+        [folder, trash].lazy.compactMap { try? Data(contentsOf: self.url(of: id, in: $0).appendingPathComponent(FileName.thumbnail)) }.first
+    }
+
+    /// - Parameter picture: a JPEG file; nil if the project has no picture any more.
+    public func setThumbnail(_ picture: Data?, of id: UUID) throws {
+        let file = try existing(id, in: folder).appendingPathComponent(FileName.thumbnail)
+        if let picture {
+            try picture.write(to: file, options: .atomic)
+        } else if FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
         }
     }
 
@@ -209,6 +235,8 @@ public actor ProjectStore {
             entry.problem = error as? StoreError ?? .unreadable(error.localizedDescription)
         }
         entry.usage = DiskUsage(of: project)
+        let thumbnail = project.appendingPathComponent(FileName.thumbnail)
+        entry.thumbnailDate = try? thumbnail.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         return entry
     }
 

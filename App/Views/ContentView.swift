@@ -81,6 +81,8 @@ struct ContentView: View {
     private func details(of question: OpenQuestion) -> String {
         let details = if question.files.count > 1 {
             String(localized: "The project that is open now will be saved and closed.")
+        } else if question.existing?.trashed != nil {
+            String(localized: "That project is in the Trash. If you open it, it is put back.")
         } else if model.projectID == nil {
             String(localized: "Open that project to continue where you left off.")
         } else if model.media == nil {

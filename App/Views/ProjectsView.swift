@@ -4,9 +4,13 @@ import SwiftUI
 /// The list of projects, which is what the app shows first.
 struct ProjectsView: View {
     @Environment(AppModel.self) private var model
-    @State private var selection: ProjectEntry.ID?
+    @AppStorage("projectOrder") private var order = ProjectQuery.Order.modified
+    @State private var selection: Set<ProjectEntry.ID> = []
+    @State private var newName = ""
 
     var body: some View {
+        @Bindable var model = model
+
         Group {
             if let obstacle = model.library.obstacle {
                 ContentUnavailableView {
@@ -18,57 +22,244 @@ struct ProjectsView: View {
                 }
             } else if !model.library.isLoaded {
                 Color.clear
-            } else if projects.isEmpty {
-                ContentUnavailableView {
-                    Label("No Projects Yet", systemImage: "film.stack")
-                } description: {
-                    Text("Drag a video or audio file into the window. Your work is saved as a project, so you can continue at any time.")
-                } actions: {
-                    Button("Open Video or Audio…") { model.chooseMedia() }
-                }
+            } else if model.library.entries.isEmpty, !model.showsTrash {
+                noProjects
             } else {
-                list
+                VStack(spacing: 0) {
+                    filterBar
+                    Divider()
+                    list
+                        .frame(maxHeight: .infinity)
+                }
+                .searchable(text: $model.projectSearch, placement: .toolbar, prompt: "Search Projects")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("Projects")
+        .navigationTitle(model.showsTrash ? LocalizedStringKey("Trash") : "Projects")
         .toolbar {
-            Button {
-                model.newProject()
-            } label: {
-                Label("New Project", systemImage: "plus")
+            ToolbarItemGroup(placement: .primaryAction) {
+                Menu {
+                    Picker("Sort By", selection: $order) {
+                        Text("Last Edited").tag(ProjectQuery.Order.modified)
+                        Text("Name").tag(ProjectQuery.Order.name)
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label("Sort By", systemImage: "arrow.up.arrow.down")
+                }
+                .help("Choose the order of the projects")
+
+                Button {
+                    model.newProject()
+                } label: {
+                    Label("New Project", systemImage: "plus")
+                }
+                .disabled(!model.canOpen)
+                .help("Start a project without a video or audio file (⌘N)")
             }
-            .disabled(!model.canOpen)
-            .help("Start a project without a video or audio file (⌘N)")
+        }
+        .onChange(of: model.showsTrash) { selection = [] }
+        .alert("Rename Project", isPresented: isAsking { if case .rename = $0 { true } else { false } }, presenting: model.listQuestion) { question in
+            if case .rename(let entry) = question {
+                TextField("Name", text: $newName)
+                Button("Rename") {
+                    AppModel.leaveField(in: AppDelegate.window?.attachedSheet)
+                    let name = newName
+                    if name != CoreMessages.name(of: entry.info) { model.changeList { try await $0.rename(entry.id, to: name) } }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+        } message: { _ in
+            Text("If you leave this empty, the project is called what its video or audio file is called.")
+        }
+        .confirmationDialog(
+            questionTitle, isPresented: isAsking { if case .rename = $0 { false } else { true } },
+            titleVisibility: .visible, presenting: model.listQuestion
+        ) { question in
+            answers(to: question)
+        } message: { question in
+            switch question {
+            case .rename: EmptyView()
+            case .open: Text("To open it, it has to be put back.")
+            case .delete, .emptyTrash: Text("You can't undo this. The original videos aren't deleted.")
+            }
         }
     }
 
-    private var projects: [ProjectEntry] {
-        ProjectQuery().results(in: model.library.entries.filter { $0.trashed == nil }) { CoreMessages.name(of: $0.info) }
+    // MARK: - The list
+
+    private var noProjects: some View {
+        ContentUnavailableView {
+            Label("No Projects Yet", systemImage: "film.stack")
+        } description: {
+            Text("Drag a video or audio file into the window. Your work is saved as a project, so you can continue at any time.")
+        } actions: {
+            Button("Open Video or Audio…") { model.chooseMedia() }
+        }
     }
 
-    private var list: some View {
-        List(projects, selection: $selection) { ProjectRow(project: $0) }
-            .listStyle(.inset(alternatesRowBackgrounds: true))
-            .contextMenu(forSelectionType: ProjectEntry.ID.self) { ids in
-                if let id = ids.first {
-                    Button("Open") { model.openProject(id) }
-                }
-            } primaryAction: { ids in
-                if let id = ids.first { model.openProject(id) }
+    /// All projects of the place that is shown.
+    private var entries: [ProjectEntry] {
+        model.library.entries.filter { ($0.trashed != nil) == model.showsTrash }
+    }
+
+    private var results: [ProjectEntry] {
+        var query = ProjectQuery()
+        query.search = model.projectSearch
+        query.order = order
+        return query.results(in: entries) { CoreMessages.name(of: $0.info) }
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            PlaceButton(title: "All", count: model.library.entries.count { $0.trashed == nil }, isOn: !model.showsTrash) { model.showsTrash = false }
+            Spacer()
+            if model.showsTrash {
+                Text("Projects are deleted after 7 days in the Trash.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Button("Empty Trash") { model.listQuestion = .emptyTrash(entries) }
+                    .disabled(entries.isEmpty)
             }
+            PlaceButton(title: "Trash", systemImage: "trash", isOn: model.showsTrash) { model.showsTrash = true }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder private var list: some View {
+        let results = results
+        if !results.isEmpty {
+            List(results, selection: $selection) { ProjectRow(project: $0) }
+                .listStyle(.inset(alternatesRowBackgrounds: true))
+                .contextMenu(forSelectionType: ProjectEntry.ID.self) { ids in
+                    actions(for: results.filter { ids.contains($0.id) })
+                } primaryAction: { ids in
+                    open(ids)
+                }
+                .onKeyPress(.return) {
+                    open(selection)
+                    return .handled
+                }
+                .onDeleteCommand {
+                    if !model.showsTrash { moveToTrash(selected(in: results)) }
+                }
+        } else if !entries.isEmpty {
+            ContentUnavailableView.search(text: model.projectSearch)
+        } else if model.showsTrash {
+            ContentUnavailableView("The Trash Is Empty", systemImage: "trash")
+        } else {
+            noProjects
+        }
+    }
+
+    /// What was selected before may no longer be shown, and must not be changed unseen.
+    private func selected(in results: [ProjectEntry]) -> [ProjectEntry] {
+        results.filter { selection.contains($0.id) }
+    }
+
+    @ViewBuilder private func actions(for entries: [ProjectEntry]) -> some View {
+        if model.showsTrash, !entries.isEmpty {
+            Button("Put Back") { model.changeList { try await $0.putBack(entries.map(\.id)) } }
+            Divider()
+            Button("Delete Immediately") { model.listQuestion = .delete(entries) }
+        } else if !entries.isEmpty {
+            if entries.count == 1, let entry = entries.first {
+                Button("Open") { model.open(entry) }
+                Button("Rename") {
+                    newName = CoreMessages.name(of: entry.info)
+                    model.listQuestion = .rename(entry)
+                }
+                .disabled(entry.info == nil)
+                Divider()
+            }
+            Button("Move to Trash") { moveToTrash(entries) }
+        }
+    }
+
+    private func open(_ ids: Set<ProjectEntry.ID>) {
+        let entries = results.filter { ids.contains($0.id) }
+        if entries.count == 1, let entry = entries.first { model.open(entry) }
+    }
+
+    private func moveToTrash(_ entries: [ProjectEntry]) {
+        guard !entries.isEmpty else { return }
+        model.changeList { try await $0.moveToTrash(entries.map(\.id)) }
+    }
+
+    // MARK: - Questions
+
+    private func isAsking(_ isShown: @escaping (ListQuestion) -> Bool) -> Binding<Bool> {
+        Binding(
+            get: { model.listQuestion.map(isShown) ?? false },
+            set: { if !$0 { model.listQuestion = nil } }
+        )
+    }
+
+    private var questionTitle: LocalizedStringKey {
+        switch model.listQuestion {
+        case .open(let entry): return "“\(CoreMessages.name(of: entry.info))” is in the Trash. Do you want to put it back?"
+        case .delete(let entries) where entries.count == 1: return "Delete “\(CoreMessages.name(of: entries[0].info))” immediately?"
+        case .delete(let entries): return "Delete \(entries.count) projects immediately?"
+        case .emptyTrash(let entries): return "Delete all \(entries.count) projects in the Trash?"
+        case .rename, nil: return ""
+        }
+    }
+
+    @ViewBuilder private func answers(to question: ListQuestion) -> some View {
+        switch question {
+        case .rename:
+            EmptyView()
+        case .open(let entry):
+            Button("Put Back and Open") { model.openProject(entry.id) }
+        case .delete(let entries):
+            Button("Delete", role: .destructive) { model.changeList { try await $0.delete(entries.map(\.id)) } }
+        case .emptyTrash(let entries):
+            Button("Empty Trash", role: .destructive) { model.changeList { try await $0.delete(entries.map(\.id)) } }
+        }
+        Button("Cancel", role: .cancel) {}
+    }
+}
+
+/// Chooses which projects the list shows.
+private struct PlaceButton: View {
+    let title: LocalizedStringKey
+    var systemImage: String?
+    /// How many there are; nil if that isn't shown.
+    var count: Int?
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let systemImage { Image(systemName: systemImage) }
+                Text(title)
+                if let count {
+                    Text(verbatim: "\(count)")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.callout)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(isOn ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .capsule)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
 private struct ProjectRow: View {
+    @Environment(AppModel.self) private var model
     let project: ProjectEntry
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundStyle(.secondary)
-                .frame(width: 32)
+            ProjectThumbnail(project: project)
             VStack(alignment: .leading, spacing: 3) {
                 Text(CoreMessages.name(of: project.info))
                     .fontWeight(.medium)
@@ -87,19 +278,18 @@ private struct ProjectRow: View {
                 .lineLimit(1)
             }
             Spacer()
-            if let info = project.info {
-                Text(verbatim: Self.dates.string(from: info.modified))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+            Group {
+                if let days = project.daysLeft(now: model.library.lastRefresh) {
+                    Text("\(days) days left")
+                } else if let info = project.info {
+                    Text(verbatim: Self.dates.string(from: info.modified))
+                }
             }
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
         .monospacedDigit()
         .padding(.vertical, 6)
-    }
-
-    private var icon: String {
-        guard let media = project.info?.media else { return "doc.text" }
-        return media.hasVideo ? "film" : "waveform"
     }
 
     /// Length and number of lines, each only if there is one.
@@ -128,4 +318,38 @@ private struct ProjectRow: View {
         formatter.doesRelativeDateFormatting = true
         return formatter
     }()
+}
+
+/// A frame of the project's video, or a symbol if there is none.
+private struct ProjectThumbnail: View {
+    @Environment(AppModel.self) private var model
+    let project: ProjectEntry
+    @State private var picture: NSImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 5).fill(.quaternary)
+            if let picture {
+                Image(nsImage: picture)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 72, height: 42)
+        .clipShape(.rect(cornerRadius: 5))
+        .accessibilityHidden(true)
+        .task(id: project.thumbnailDate) {
+            guard project.thumbnailDate != nil else { return picture = nil }
+            picture = await model.library.thumbnail(of: project.id).flatMap(NSImage.init(data:))
+        }
+    }
+
+    private var icon: String {
+        guard let media = project.info?.media else { return "doc.text" }
+        return media.hasVideo ? "film" : "waveform"
+    }
 }

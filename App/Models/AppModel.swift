@@ -36,6 +36,16 @@ struct OpenQuestion {
     var existing: ProjectEntry?
 }
 
+/// Asks about projects in the list.
+enum ListQuestion {
+    case rename(ProjectEntry)
+    /// Whether to put back a project that is in the Trash, to open it.
+    case open(ProjectEntry)
+    /// Whether to delete projects that are in the Trash.
+    case delete([ProjectEntry])
+    case emptyTrash([ProjectEntry])
+}
+
 /// State for the main window: the open project with its media, script and subtitles, and long-running work.
 @MainActor
 @Observable
@@ -56,6 +66,11 @@ final class AppModel {
     /// Why the last changes couldn't be saved; nil when they could.
     private(set) var saveError: String?
     var question: OpenQuestion?
+    var listQuestion: ListQuestion?
+    /// Whether the list shows the projects in the Trash instead of the others.
+    var showsTrash = false
+    /// What is typed in the search field of the list.
+    var projectSearch = ""
     /// The field being edited, if it only takes over what is typed when the user leaves it.
     @ObservationIgnored private var unfinishedField: (id: UUID, finish: () -> Void)?
     /// The window's. Menu commands have no other way to get it.
@@ -195,7 +210,7 @@ final class AppModel {
     var canOpen: Bool { library.obstacle == nil && !isWorking && !isAsking }
 
     /// Whether something in front of the window waits for an answer.
-    private var isAsking: Bool { showExport || showTranslation || question != nil }
+    private var isAsking: Bool { showExport || showTranslation || question != nil || listQuestion != nil }
 
     /// Starts a project, which is only kept if something is done in it.
     func newProject(with file: OpenedMedia? = nil) {
@@ -226,6 +241,24 @@ final class AppModel {
         return true
     }
 
+    /// Opens a project from the list. One in the Trash would come out of it, so the user is asked first.
+    func open(_ entry: ProjectEntry) {
+        if entry.trashed == nil {
+            openProject(entry.id)
+        } else if let problem = entry.problem {
+            errorMessage = String(localized: "Can't open the project: \(CoreMessages.message(for: problem))")
+        } else {
+            listQuestion = .open(entry)
+        }
+    }
+
+    /// Does something to projects in the list, and says so if it doesn't work.
+    func changeList(_ work: @escaping (ProjectLibrary) async throws -> Void) {
+        Task {
+            do { try await work(library) } catch { errorMessage = CoreMessages.message(for: error) }
+        }
+    }
+
     /// Replaces everything that belongs to the project that was open.
     private func show(_ id: UUID?, content: ProjectContent, info: ProjectInfo, isNew: Bool) {
         // From here on, nothing they come up with is used.
@@ -249,6 +282,8 @@ final class AppModel {
         searchMessage = nil
         showExport = false
         showTranslation = false
+        showsTrash = false
+        projectSearch = ""
         errorMessage = nil
         saveError = nil
         unfinishedSave = nil
@@ -395,12 +430,7 @@ final class AppModel {
     /// Saves everything before the project is left. If that can't be done, the user decides
     /// whether to leave it anyway.
     func finishEditing() -> Bool {
-        // What was typed last may still be waiting to be confirmed in an input method.
-        if let editor = AppDelegate.window?.firstResponder as? NSTextView, editor.hasMarkedText() {
-            editor.unmarkText()
-            editor.inputContext?.discardMarkedText()
-        }
-        AppDelegate.window?.makeFirstResponder(nil)
+        Self.leaveField(in: AppDelegate.window)
         rememberPosition()
         while !saveNow() {
             let alert = NSAlert()
@@ -416,6 +446,16 @@ final class AppModel {
             }
         }
         return true
+    }
+
+    /// Ends typing in a window, and takes over what was typed.
+    static func leaveField(in window: NSWindow?) {
+        // The last of it may still be waiting to be confirmed in an input method.
+        if let editor = window?.firstResponder as? NSTextView, editor.hasMarkedText() {
+            editor.unmarkText()
+            editor.inputContext?.discardMarkedText()
+        }
+        window?.makeFirstResponder(nil)
     }
 
     /// Keeps where the playhead is. If there is no video now, the old place stays.
@@ -521,6 +561,9 @@ final class AppModel {
     /// Makes a project for each file, and leaves the user in the list.
     func newProjects(with files: [OpenedMedia]) {
         guard closeProject() else { return }
+        // The new projects should be seen.
+        showsTrash = false
+        projectSearch = ""
         Task {
             do {
                 for file in files {
@@ -528,7 +571,9 @@ final class AppModel {
                     content.trackName = file.media.file.nameWithoutExtension
                     var info = ProjectInfo(created: .now)
                     info.media = file.media
-                    try await library.save(.init(id: UUID(), content: content, info: info, isNew: true))
+                    let id = UUID()
+                    try await library.save(.init(id: id, content: content, info: info, isNew: true))
+                    library.updateThumbnail(of: id, from: file)
                 }
             } catch {
                 errorMessage = CoreMessages.message(for: error)
@@ -600,6 +645,11 @@ final class AppModel {
         access = file.access
         info.media = file.media
         seek(to: info.position)
+        if let id = projectID, isDifferent || hasVideo && library.entries.first(where: { $0.id == id })?.thumbnailDate == nil {
+            library.updateThumbnail(of: id, from: file) { [weak self] in
+                if self?.projectID == id { await self?.save() }
+            }
+        }
 
         videoInfo = nil
         mediaTask = Task {

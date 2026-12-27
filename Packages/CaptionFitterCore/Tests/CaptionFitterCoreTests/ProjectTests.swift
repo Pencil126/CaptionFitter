@@ -170,6 +170,57 @@ private func equalProperties(_ a: Any, _ b: Any) -> [String] {
         return id
     }
 
+    // MARK: Names and pictures
+
+    @Test func renaming() async throws {
+        let store = try ProjectStore(folder: folder)
+        let id = try await add(to: store)
+        let before = try await store.load(id)
+        try await store.rename(id, to: "  Episode 3\n")
+        var info = try await store.load(id).info
+        #expect(info.customName == "Episode 3")
+        // It keeps its place in the list.
+        #expect(info.modified == before.info.modified)
+        try await store.rename(id, to: "  ")
+        info = try await store.load(id).info
+        #expect(info.customName == nil && info.media == before.info.media)
+        #expect(try await store.load(id).content == before.content)
+
+        try await store.moveToTrash(id, now: now)
+        await #expect(throws: ProjectStore.StoreError.missing) { try await store.rename(id, to: "Late") }
+    }
+
+    @Test func thumbnails() async throws {
+        let store = try ProjectStore(folder: folder)
+        let id = try await add(to: store)
+        #expect(await store.thumbnail(of: id) == nil)
+        #expect(try await store.entries(now: now).first?.thumbnailDate == nil)
+        try await store.setThumbnail(nil, of: id)
+
+        try await store.setThumbnail(Data("picture".utf8), of: id)
+        #expect(await store.thumbnail(of: id) == Data("picture".utf8))
+        #expect(try await store.entries(now: now).first?.thumbnailDate != nil)
+
+        try await store.moveToTrash(id, now: now)
+        #expect(await store.thumbnail(of: id) == Data("picture".utf8))
+        // One that is made late doesn't bring the project back.
+        await #expect(throws: ProjectStore.StoreError.missing) { try await store.setThumbnail(Data(), of: id) }
+        try await store.putBack(id)
+        try await store.setThumbnail(nil, of: id)
+        #expect(await store.thumbnail(of: id) == nil)
+    }
+
+    @Test func daysUntilDeletion() {
+        var entry = ProjectEntry(id: UUID())
+        #expect(entry.daysLeft(now: now) == nil)
+        entry.trashed = now
+        #expect(entry.daysLeft(now: now) == 7)
+        #expect(entry.daysLeft(now: now + 1) == 7)
+        #expect(entry.daysLeft(now: now + day) == 6)
+        #expect(entry.daysLeft(now: now + 7 * day - 1) == 1)
+        #expect(entry.daysLeft(now: now + 8 * day) == 1)
+    }
+
     // MARK: Saving
 
     @Test func projectsAreThereTheNextTime() async throws {

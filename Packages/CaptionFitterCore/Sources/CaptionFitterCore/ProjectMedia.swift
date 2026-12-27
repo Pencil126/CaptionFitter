@@ -1,4 +1,6 @@
-import Foundation
+import AVFoundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// The video or audio file of a project: how to open it again, and how to recognise it.
 public struct ProjectMedia: Equatable, Codable, Sendable {
@@ -57,6 +59,26 @@ public struct MediaFile: Equatable, Codable, Sendable {
     /// Whether `url` is in a Trash. A file in there can still be opened, but not for long.
     public static func isInTrash(_ url: URL) -> Bool {
         !Set(url.pathComponents).isDisjoint(with: [".Trash", ".Trashes"])
+    }
+}
+
+/// A small picture of a video, to recognise it in the list.
+public enum Thumbnail {
+    /// A JPEG file; nil if the file has no picture.
+    public static func make(from url: URL) async -> Data? {
+        let asset = AVURLAsset(url: url)
+        guard let duration = try? await asset.load(.duration).seconds else { return nil }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 320, height: 320)
+        // Videos often begin with a black picture.
+        let time = duration.isFinite ? min(duration / 10, 10) : 0
+        guard let image = try? await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)).image else { return nil }
+
+        let data = NSMutableData()
+        guard let file = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(file, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+        return CGImageDestinationFinalize(file) ? data as Data : nil
     }
 }
 

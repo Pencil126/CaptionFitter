@@ -745,6 +745,12 @@ private func words(_ text: String, start: Double = 0, step: Double = 0.5) -> [Ti
         defer { try? FileManager.default.removeItem(at: folder) }
         let source = folder.appendingPathComponent("source.mp4")
         try await makeVideo(at: source)
+
+        let thumbnail = try #require(await Thumbnail.make(from: source))
+        let picture = try #require(CGImageSourceCreateWithData(thumbnail as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        #expect(picture.width == 320 && picture.height == 180)
+        #expect(await Thumbnail.make(from: folder) == nil)
+
         let lines = [SubtitleLine(start: 0, end: 20, text: "a")]
 
         // Another size than the original's, and several times: only then did it get stuck, and not always.

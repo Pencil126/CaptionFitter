@@ -29,6 +29,15 @@ enum AlignmentLog {
         return library.appendingPathComponent("Logs/CaptionFitter", isDirectory: true)
     }
 
+    /// Deletes the records of projects that were deleted, because they contain the transcript.
+    static func delete(of projects: [UUID]) {
+        guard !projects.isEmpty,
+              let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
+        for file in files where projects.contains(where: { file.lastPathComponent.hasSuffix("-\($0.uuidString).txt") }) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
     static func write(_ run: Run) {
         let stamp = DateFormatter()
         stamp.locale = Locale(identifier: "en_US_POSIX")

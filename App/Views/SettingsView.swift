@@ -70,6 +70,7 @@ struct GeneralSettingsView: View {
                 shortcut("⌘O", "Open Video or Audio")
                 shortcut("⌘S", "Save")
                 shortcut("⌘E", "Export")
+                shortcut("⌫", "Move the selected projects to the Trash")
                 Text("While you're typing subtitle text, the arrow keys move the cursor and select text instead of moving the playhead.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
