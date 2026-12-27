@@ -36,14 +36,24 @@ struct OpenQuestion {
     var existing: ProjectEntry?
 }
 
-/// Asks about projects in the list.
+/// Asks before the copy of a video is deleted that may be the only one left.
+enum CopyQuestion {
+    case remove
+    /// Whether to replace it with another file.
+    case replace(OpenedMedia)
+}
+
+/// Asks about projects in the list. `onlyCopies` is how many of them have a copy of a video
+/// that can't be found any more.
 enum ListQuestion {
     case rename(ProjectEntry)
     /// Whether to put back a project that is in the Trash, to open it.
     case open(ProjectEntry)
+    /// Only asked if there are such copies, because projects can be put back.
+    case moveToTrash([ProjectEntry], onlyCopies: Int)
     /// Whether to delete projects that are in the Trash.
-    case delete([ProjectEntry])
-    case emptyTrash([ProjectEntry])
+    case delete([ProjectEntry], onlyCopies: Int)
+    case emptyTrash([ProjectEntry], onlyCopies: Int)
 }
 
 /// State for the main window: the open project with its media, script and subtitles, and long-running work.
@@ -66,6 +76,7 @@ final class AppModel {
     /// Why the last changes couldn't be saved; nil when they could.
     private(set) var saveError: String?
     var question: OpenQuestion?
+    var copyQuestion: CopyQuestion?
     var listQuestion: ListQuestion?
     /// Whether the list shows the projects in the Trash instead of the others.
     var showsTrash = false
@@ -81,9 +92,14 @@ final class AppModel {
 
     // MARK: Media
 
-    /// nil while the project has no file, or while it can't be found.
+    /// nil while the project has no file, or while it can't be found. If the project has a
+    /// copy, it is that, so that a disk with the original can be removed.
     private var access: MediaAccess?
     private(set) var isLocatingMedia = false
+    /// Whether only the copy is left. False until that is known.
+    private(set) var isOriginalMissing = false
+    /// Whether the original is being looked for, to decide what happens to the copy.
+    private(set) var isCheckingCopy = false
     /// The file the subtitles were made for, if the project has another one now.
     private var subtitledFile: MediaFile?
     /// Picture size and frame rate; nil for audio-only media.
@@ -149,6 +165,7 @@ final class AppModel {
 
     private var workTask: Task<Void, Never>?
     private var mediaTask: Task<Void, Never>?
+    private var originalTask: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?
     private var recognizer: (modelID: String, engine: WhisperRecognizer)?
     private var alignmentCount = 0
@@ -213,7 +230,7 @@ final class AppModel {
     var canOpen: Bool { library.obstacle == nil && !isWorking && !isAsking }
 
     /// Whether something in front of the window waits for an answer.
-    private var isAsking: Bool { showExport || showTranslation || showTags || question != nil || listQuestion != nil }
+    private var isAsking: Bool { showExport || showTranslation || showTags || question != nil || copyQuestion != nil || listQuestion != nil }
 
     /// Starts a project, which is only kept if something is done in it.
     func newProject(with file: OpenedMedia? = nil) {
@@ -228,7 +245,10 @@ final class AppModel {
         do {
             let project = try library.load(id)
             show(id, content: project.content, info: project.info, isNew: false)
-            if let file { use(file) } else { locateMedia() }
+            if let file, info.media?.copyID == nil { return use(file) }
+            // The copy is used, but where the original is may be news.
+            if let file { relink(to: file) }
+            locateMedia()
         } catch {
             errorMessage = String(localized: "Can't open the project: \(CoreMessages.message(for: error))")
         }
@@ -262,10 +282,36 @@ final class AppModel {
         }
     }
 
+    /// Moves projects to the Trash. Usually that needs no question, because they can be put back.
+    func moveToTrash(_ entries: [ProjectEntry]) {
+        guard !entries.isEmpty else { return }
+        ask(about: entries) { count in
+            if count > 0 { return .moveToTrash(entries, onlyCopies: count) }
+            self.changeList { try await $0.moveToTrash(entries.map(\.id)) }
+            return nil
+        }
+    }
+
+    /// - Parameter isAll: whether the Trash is emptied.
+    func askToDelete(_ entries: [ProjectEntry], isAll: Bool = false) {
+        ask(about: entries) { isAll ? .emptyTrash(entries, onlyCopies: $0) : .delete(entries, onlyCopies: $0) }
+    }
+
+    /// Finds out first how many of the projects may have the only copy of their video.
+    private func ask(about entries: [ProjectEntry], _ question: @escaping (_ onlyCopies: Int) -> ListQuestion?) {
+        guard entries.contains(where: \.hasCopy) else { return listQuestion = question(0) }
+        Task {
+            let count = await ProjectLibrary.countOnlyCopies(in: entries)
+            // The user may have gone on to something else.
+            if projectID == nil, !isAsking { listQuestion = question(count) }
+        }
+    }
+
     /// Replaces everything that belongs to the project that was open.
     private func show(_ id: UUID?, content: ProjectContent, info: ProjectInfo, isNew: Bool) {
         // From here on, nothing they come up with is used.
         mediaTask?.cancel()
+        originalTask?.cancel()
         searchTask?.cancel()
         // Undoing must not bring back the subtitles of another project.
         undoManager?.removeAllActions()
@@ -277,6 +323,9 @@ final class AppModel {
         player.replaceCurrentItem(with: nil)
         access = nil
         isLocatingMedia = false
+        isOriginalMissing = false
+        isCheckingCopy = false
+        copyQuestion = nil
         subtitledFile = nil
         videoInfo = nil
         currentTime = 0
@@ -547,7 +596,7 @@ final class AppModel {
         panel.allowedContentTypes = MediaAccess.contentTypes
         panel.allowsMultipleSelection = false
         panel.message = message
-        if isMediaMissing, let media { panel.directoryURL = URL(filePath: media.file.folder, directoryHint: .isDirectory) }
+        if isMediaMissing, let media, !media.file.folder.isEmpty { panel.directoryURL = URL(filePath: media.file.folder, directoryHint: .isDirectory) }
         return panel.runModal() == .OK ? panel.url.map(MediaAccess.init(chosen:)) : nil
     }
 
@@ -580,7 +629,7 @@ final class AppModel {
         } else if isSingle {
             if let media, media.file.hasSameContent(as: file.media.file) {
                 // The file the project already has. That is only news if it was missing.
-                if access == nil { use(file) }
+                if access == nil, !(isLocatingMedia && keepsCopy) { useOriginal(file) } else if keepsCopy { relink(to: file) }
                 return
             }
             // Unless the user went on to another project while a slow disk was being read.
@@ -631,34 +680,97 @@ final class AppModel {
     /// Whether the subtitles may not fit the file.
     var hasMediaChanged: Bool { subtitledFile != nil && !document.lines.isEmpty }
 
-    /// Gives the project another file.
+    /// Gives the project another file. If it keeps a copy, it gets one of the new file first.
     func replaceMedia(with file: OpenedMedia) {
+        let isSame = media?.file.hasSameContent(as: file.media.file) == true
+        if isSame, media?.copyID != nil {
+            if access != nil || isLocatingMedia { relink(to: file) } else { useOriginal(file) }
+        } else if !isSame, media?.copyID != nil {
+            checkOriginal { isThere in
+                if isThere { self.keepCopy(of: file) } else { self.copyQuestion = .replace(file) }
+            }
+        } else {
+            setMedia(file)
+        }
+    }
+
+    /// - Parameter copyID: the copy the project has of this file.
+    private func setMedia(_ file: OpenedMedia, copyID: UUID? = nil) {
         if media?.file.hasSameContent(as: file.media.file) != true {
             info.modified = .now
             selection = nil
             searchMessage = nil
         }
         if trackName.isEmpty { trackName = file.media.file.nameWithoutExtension }
-        use(file)
+        use(file, copyID: copyID)
+    }
+
+    /// Remembers where the original is now, while the copy stays in use.
+    private func relink(to file: OpenedMedia) {
+        guard !file.access.isInProject else { return }
+        info.media?.bookmark = file.media.bookmark
+        info.media?.file = file.media.file
+        isOriginalMissing = false
     }
 
     /// Looks for the file of the project that was just opened.
     private func locateMedia() {
-        guard let media else { return }
+        guard let media, let id = projectID else { return }
         isLocatingMedia = true
         mediaTask = Task {
+            let copy = library.copy(of: media, in: id)
+            if let copy, var file = await OpenedMedia(MediaAccess(copy: copy)) {
+                guard !Task.isCancelled else { return }
+                // What is known about the original may have changed in the meantime.
+                file.media.file = self.media?.file ?? media.file
+                file.media.bookmark = self.media?.bookmark
+                use(file, copyID: media.copyID)
+                findOriginal()
+                return
+            }
+            guard !Task.isCancelled else { return }
             // On a network disk, this can take a while.
             let access = await Task.detached { MediaAccess(reopening: media) }.value
             let file = await OpenedMedia(access)
             guard !Task.isCancelled else { return }
             isLocatingMedia = false
-            if let file { use(file) }
+            // Using it gives up a copy that can't be played. That is only right if the original
+            // is still the same; otherwise the user decides.
+            if let file, copy == nil || file.media.file.hasSameContent(as: media.file) { useOriginal(file) }
         }
     }
 
-    private func use(_ file: OpenedMedia) {
+    /// Uses the original because the copy, if there is one, is missing or can't be played.
+    private func useOriginal(_ file: OpenedMedia) {
+        let hadCopy = keepsCopy
+        use(file)
+        // Otherwise it would be taken for a good copy the next time.
+        if hadCopy, let id = projectID, saveNow() { library.removeCopies(of: id, except: nil) }
+    }
+
+    /// Notices whether the original of the copy is still there, and where it is now.
+    private func findOriginal() {
+        guard let media else { return }
+        originalTask = Task {
+            let original = await MediaAccess.original(of: media)
+            // The user may have chosen it, or another file, in the meantime.
+            guard !Task.isCancelled, self.media == media else { return }
+            isOriginalMissing = original == nil
+            guard let original else { return }
+            info.media?.bookmark = original.bookmark
+            info.media?.file = original.file
+        }
+    }
+
+    /// - Parameter copyID: the copy the project has of this file.
+    private func use(_ file: OpenedMedia, copyID: UUID? = nil) {
         mediaTask?.cancel()
+        originalTask?.cancel()
         isLocatingMedia = false
+        isOriginalMissing = false
+        isCheckingCopy = false
+        // Only the place of the same recording has changed.
+        let goesOn = isPlaying && media?.file.hasSameContent(as: file.media.file) == true
         rememberPosition()
 
         let old = media
@@ -673,10 +785,13 @@ final class AppModel {
         }
 
         player.pause()
-        player.replaceCurrentItem(with: AVPlayerItem(url: file.access.url))
-        access = file.access
         info.media = file.media
+        info.media?.copyID = copyID
+        let used = projectID.flatMap { library.copy(of: info.media, in: $0) }.map(MediaAccess.init(copy:)) ?? file.access
+        player.replaceCurrentItem(with: AVPlayerItem(url: used.url))
+        access = used
         seek(to: info.position)
+        if goesOn { player.play() }
         if let id = projectID, isDifferent || hasVideo && library.entries.first(where: { $0.id == id })?.thumbnailDate == nil {
             library.updateThumbnail(of: id, from: file) { [weak self] in
                 if self?.projectID == id { await self?.save() }
@@ -685,9 +800,122 @@ final class AppModel {
 
         videoInfo = nil
         mediaTask = Task {
-            let info = await VideoInfo.load(from: file.access.url)
+            let info = await VideoInfo.load(from: used.url)
             if !Task.isCancelled { videoInfo = info }
         }
+    }
+
+    // MARK: - Copy of the media
+
+    /// Whether the project keeps a copy, so that it still works without the original.
+    var keepsCopy: Bool { media?.copyID != nil }
+
+    func setKeepsCopy(_ isOn: Bool) {
+        guard isOn != keepsCopy, let media, let access else { return }
+        if isOn {
+            // It may have been moved or changed since the project was opened.
+            isCheckingCopy = true
+            originalTask?.cancel()
+            originalTask = Task {
+                var file = await OpenedMedia(access)
+                if file?.media.file.hasSameContent(as: media.file) != true {
+                    let moved = await Task.detached { MediaAccess(reopening: media) }.value
+                    file = await OpenedMedia(moved) ?? file
+                }
+                guard !Task.isCancelled else { return }
+                isCheckingCopy = false
+                guard !isWorking, !isAsking else { return }
+                if let file { keepCopy(of: file) } else { errorMessage = Self.message(forFailedCopy: CocoaError(.fileReadNoSuchFile)) }
+            }
+        } else {
+            checkOriginal { isThere in
+                if isThere { self.removeCopy() } else { self.copyQuestion = .remove }
+            }
+        }
+    }
+
+    /// Finds out whether something is left of the video without the copy.
+    private func checkOriginal(then decide: @escaping (_ isThere: Bool) -> Void) {
+        guard let media else { return }
+        isCheckingCopy = true
+        originalTask?.cancel()
+        originalTask = Task {
+            let isThere = await MediaAccess.original(of: media) != nil
+            guard !Task.isCancelled else { return }
+            isCheckingCopy = false
+            isOriginalMissing = !isThere
+            // Something else may have been started in the meantime.
+            if !isWorking, !isAsking { decide(isThere) }
+        }
+    }
+
+    /// Copies a file into the project and uses it from then on. Until that is done, and if it
+    /// fails, everything stays as it was.
+    func keepCopy(of file: OpenedMedia) {
+        // The project has to be on disk first.
+        guard let id = projectID, !isWorking, saveNow() else { return }
+        errorMessage = nil
+        do {
+            // A question may have been open for a while. The project must describe what is copied.
+            if let now = MediaFile(at: file.access.url), !now.hasSameContent(as: file.media.file) { throw MediaCopy.CopyError.originalChanged }
+            let copy = try library.newCopy(of: file.access.url, for: id)
+            // On the same disk, this takes no time.
+            if try copy.clone() { return finishCopy(copy, of: file, in: id) }
+
+            isWorking = true
+            workTitle = String(localized: "Copying the file…")
+            workProgress = 0
+            workTask = Task {
+                defer {
+                    isWorking = false
+                    workTask = nil
+                }
+                do {
+                    try await copy.copyData { fraction in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.isWorking else { return }
+                            self.workProgress = fraction
+                        }
+                    }
+                    finishCopy(copy, of: file, in: id)
+                } catch is CancellationError {
+                    // Cancelled by the user; the project is as it was.
+                } catch {
+                    errorMessage = Self.message(forFailedCopy: error)
+                }
+            }
+        } catch {
+            errorMessage = Self.message(forFailedCopy: error)
+        }
+    }
+
+    private func finishCopy(_ copy: MediaCopy, of file: OpenedMedia, in id: UUID) {
+        setMedia(file, copyID: copy.id)
+        // An earlier copy counts until the project is saved. If that fails, one of them is
+        // removed the next time the project is opened.
+        if saveNow() { library.removeCopies(of: id, except: copy.id) }
+    }
+
+    private static func message(forFailedCopy error: Error) -> String {
+        String(localized: "The file couldn't be copied: \(CoreMessages.message(for: error))")
+    }
+
+    /// Deletes the copy, and goes on with the original if it is there.
+    func removeCopy() {
+        guard let id = projectID, let copyID = media?.copyID else { return }
+        rememberPosition()
+        info.media?.copyID = nil
+        guard saveNow() else {
+            info.media?.copyID = copyID
+            return
+        }
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        access = nil
+        videoInfo = nil
+        isOriginalMissing = false
+        library.removeCopies(of: id, except: nil)
+        locateMedia()
     }
 
     func togglePlayback() {
@@ -1113,7 +1341,8 @@ final class AppModel {
         let wantsVideo = content != .srt && hasVideo
         // Also without the video, the subtitles are named after it and suggested for its folder.
         let baseName = media?.file.nameWithoutExtension ?? projectName
-        var directory = media.map { URL(filePath: $0.file.folder, directoryHint: .isDirectory) }
+        let folder = media?.file.folder ?? ""
+        var directory = folder.isEmpty ? nil : URL(filePath: folder, directoryHint: .isDirectory)
         // Exporting each subtitle on its own must not suggest the same file twice.
         let secondarySuffix = String(localized: "-secondary", comment: "Suffix added to the file name when exporting only the secondary subtitles")
 
@@ -1135,7 +1364,7 @@ final class AppModel {
                 : String(localized: "-subtitled", comment: "Suffix added to the video's file name when exporting with subtitles")
             let name = baseName + suffix + "." + container.fileExtension
             guard let url = askDestination(type: container == .mov ? .quickTimeMovie : .mpeg4Movie, name: name, directory: directory, title: String(localized: "Save Video with Subtitles")) else { return }
-            guard url.standardizedFileURL != mediaURL?.standardizedFileURL else {
+            guard !isMedia(url) else {
                 errorMessage = String(localized: "The exported file can't replace the original video.")
                 return
             }
@@ -1192,6 +1421,15 @@ final class AppModel {
                 if !Task.isCancelled { errorMessage = CoreMessages.message(for: error) }
             }
         }
+    }
+
+    /// Whether this is the project's video, which may be used from a copy at the moment.
+    private func isMedia(_ url: URL) -> Bool {
+        guard let file = media?.file else { return false }
+        if url.standardizedFileURL == mediaURL?.standardizedFileURL { return true }
+        if url.standardizedFileURL.path == URL(filePath: file.folder + file.name).standardizedFileURL.path { return true }
+        // It may have been moved since.
+        return MediaFile(at: url)?.hasSameContent(as: file) == true
     }
 
     private func askDestination(type: UTType, name: String, directory: URL?, title: String) -> URL? {

@@ -107,6 +107,7 @@ struct SetupPanel: View {
                 Button(model.isMediaMissing ? LocalizedStringKey("Locate File…") : "Change…") { model.chooseReplacement() }
                     .disabled(model.isWorking)
             }
+            copyToggle(media)
             if model.hasMediaChanged {
                 Label("This isn't the same file as before. Check that the subtitles still fit.", systemImage: "exclamationmark.triangle.fill")
                     .symbolRenderingMode(.multicolor)
@@ -132,6 +133,31 @@ struct SetupPanel: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    private func copyToggle(_ media: ProjectMedia) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(media.hasVideo ? LocalizedStringKey("Keep a Copy of the Video") : "Keep a Copy of the Audio File", isOn: Binding(
+                get: { model.keepsCopy },
+                set: { model.setKeepsCopy($0) }
+            ))
+            .brandTint()
+            .disabled(model.mediaURL == nil || model.isWorking || model.isCheckingCopy)
+            .help("With a copy, the project still works when the original is moved, deleted or on a disk that isn't connected.")
+            if model.keepsCopy, model.mediaURL != nil {
+                Group {
+                    if model.isOriginalMissing {
+                        Text("The original can't be found. The project uses its copy.")
+                    } else if let usage = model.library.entries.first(where: { $0.id == model.projectID })?.usage, usage.total > 0 {
+                        let size = usage.total.formatted(.byteCount(style: .file))
+                        if usage.shared > 0 { Text("\(size), sharing space with the original") } else { Text(verbatim: size) }
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

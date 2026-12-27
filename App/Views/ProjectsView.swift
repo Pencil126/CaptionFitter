@@ -30,6 +30,8 @@ struct ProjectsView: View {
                     Divider()
                     list
                         .frame(maxHeight: .infinity)
+                    Divider()
+                    usageBar
                 }
                 .searchable(text: $model.projectSearch, placement: .toolbar, prompt: "Search Projects")
             }
@@ -42,6 +44,7 @@ struct ProjectsView: View {
                     Picker("Sort By", selection: $order) {
                         Text("Last Edited").tag(ProjectQuery.Order.modified)
                         Text("Name").tag(ProjectQuery.Order.name)
+                        Text("Size").tag(ProjectQuery.Order.size)
                     }
                     .pickerStyle(.inline)
                 } label: {
@@ -89,7 +92,16 @@ struct ProjectsView: View {
             switch question {
             case .rename: EmptyView()
             case .open: Text("To open it, it has to be put back.")
-            case .delete, .emptyTrash: Text("You can't undo this. The original videos aren't deleted.")
+            case .moveToTrash(let entries, _) where entries.count == 1:
+                Text("The original can't be found, so the copy in this project may be the only one. After 7 days in the Trash, it's deleted.")
+            case .moveToTrash(_, let count):
+                Text("The originals of \(count) projects can't be found, so the copies in the projects may be the only ones. After 7 days in the Trash, they're deleted.")
+            case .delete(_, onlyCopies: 0), .emptyTrash(_, onlyCopies: 0):
+                Text("You can't undo this. The original videos aren't deleted.")
+            case .delete(let entries, _) where entries.count == 1, .emptyTrash(let entries, _) where entries.count == 1:
+                Text("You can't undo this. The original can't be found, so the copy in this project may be the only one.")
+            case .delete(_, let count), .emptyTrash(_, let count):
+                Text("You can't undo this. The originals of \(count) projects can't be found, so the copies in the projects may be the only ones.")
             }
         }
     }
@@ -135,7 +147,7 @@ struct ProjectsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Button("Empty Trash") { model.listQuestion = .emptyTrash(entries) }
+                Button("Empty Trash") { model.askToDelete(entries, isAll: true) }
                     .disabled(entries.isEmpty)
             }
             PlaceButton(title: Text("Trash"), systemImage: "trash", isOn: model.showsTrash) {
@@ -165,6 +177,31 @@ struct ProjectsView: View {
         }
     }
 
+    /// How much space all projects take up. Data that is shared with other files isn't counted,
+    /// because deleting the project wouldn't free it.
+    private var usageBar: some View {
+        let entries = model.library.entries
+        let kept = entries.count { $0.trashed == nil }
+        let used = entries.reduce(0) { $0 + $1.usage.own }.formatted(.byteCount(style: .file))
+        let trash = entries.reduce(0) { $0 + ($1.trashed == nil ? 0 : $1.usage.own) }
+        let shared = entries.reduce(0) { $0 + $1.usage.shared }
+        return HStack(spacing: 6) {
+            Text(trash == 0
+                ? LocalizedStringKey("\(kept) projects, \(used) used")
+                : "\(kept) projects, \(used) used, of which \(trash.formatted(.byteCount(style: .file))) in the Trash")
+            if shared > 0 {
+                Text(verbatim: "·")
+                Text("\(shared.formatted(.byteCount(style: .file))) shared with other files")
+                    .help("Copies can share their data with the original or with each other. Deleting a project only frees that space when nothing else uses it.")
+            }
+        }
+        .font(.callout)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .padding(.vertical, 6)
+    }
+
     @ViewBuilder private var list: some View {
         let results = results
         if !results.isEmpty {
@@ -180,7 +217,7 @@ struct ProjectsView: View {
                     return .handled
                 }
                 .onDeleteCommand {
-                    if !model.showsTrash { moveToTrash(selected(in: results)) }
+                    if !model.showsTrash { model.moveToTrash(selected(in: results)) }
                 }
         } else if !entries.isEmpty, model.projectSearch.allSatisfy(\.isWhitespace) {
             ContentUnavailableView("No Projects with This Tag", systemImage: "tag")
@@ -202,7 +239,7 @@ struct ProjectsView: View {
         if model.showsTrash, !entries.isEmpty {
             Button("Put Back") { model.changeList { try await $0.putBack(entries.map(\.id)) } }
             Divider()
-            Button("Delete Immediately") { model.listQuestion = .delete(entries) }
+            Button("Delete Immediately") { model.askToDelete(entries) }
         } else if !entries.isEmpty {
             if entries.count == 1, let entry = entries.first {
                 Button("Open") { model.open(entry) }
@@ -219,18 +256,13 @@ struct ProjectsView: View {
                 }
             }
             Divider()
-            Button("Move to Trash") { moveToTrash(entries) }
+            Button("Move to Trash") { model.moveToTrash(entries) }
         }
     }
 
     private func open(_ ids: Set<ProjectEntry.ID>) {
         let entries = results.filter { ids.contains($0.id) }
         if entries.count == 1, let entry = entries.first { model.open(entry) }
-    }
-
-    private func moveToTrash(_ entries: [ProjectEntry]) {
-        guard !entries.isEmpty else { return }
-        model.changeList { try await $0.moveToTrash(entries.map(\.id)) }
     }
 
     // MARK: - Questions
@@ -245,9 +277,11 @@ struct ProjectsView: View {
     private var questionTitle: LocalizedStringKey {
         switch model.listQuestion {
         case .open(let entry): return "“\(CoreMessages.name(of: entry.info))” is in the Trash. Do you want to put it back?"
-        case .delete(let entries) where entries.count == 1: return "Delete “\(CoreMessages.name(of: entries[0].info))” immediately?"
-        case .delete(let entries): return "Delete \(entries.count) projects immediately?"
-        case .emptyTrash(let entries): return "Delete all \(entries.count) projects in the Trash?"
+        case .moveToTrash(let entries, _) where entries.count == 1: return "Move “\(CoreMessages.name(of: entries[0].info))” to the Trash?"
+        case .moveToTrash(let entries, _): return "Move \(entries.count) projects to the Trash?"
+        case .delete(let entries, _) where entries.count == 1: return "Delete “\(CoreMessages.name(of: entries[0].info))” immediately?"
+        case .delete(let entries, _): return "Delete \(entries.count) projects immediately?"
+        case .emptyTrash(let entries, _): return "Delete all \(entries.count) projects in the Trash?"
         case .rename, nil: return ""
         }
     }
@@ -258,9 +292,11 @@ struct ProjectsView: View {
             EmptyView()
         case .open(let entry):
             Button("Put Back and Open") { model.openProject(entry.id) }
-        case .delete(let entries):
+        case .moveToTrash(let entries, _):
+            Button("Move to Trash") { model.changeList { try await $0.moveToTrash(entries.map(\.id)) } }
+        case .delete(let entries, _):
             Button("Delete", role: .destructive) { model.changeList { try await $0.delete(entries.map(\.id)) } }
-        case .emptyTrash(let entries):
+        case .emptyTrash(let entries, _):
             Button("Empty Trash", role: .destructive) { model.changeList { try await $0.delete(entries.map(\.id)) } }
         }
         Button("Cancel", role: .cancel) {}
@@ -340,7 +376,7 @@ private struct ProjectRow: View {
         .padding(.vertical, 6)
     }
 
-    /// Length and number of lines, each only if there is one.
+    /// Length, number of lines and size, each only if there is one.
     @ViewBuilder private var details: some View {
         HStack(spacing: 6) {
             let lines = project.info?.lineCount ?? 0, review = project.info?.reviewLineCount ?? 0
@@ -355,6 +391,21 @@ private struct ProjectRow: View {
             } else {
                 Text("\(lines) lines, \(review) to review")
             }
+            if project.usage.total > 0 {
+                Text(verbatim: "·")
+                size
+            }
+        }
+    }
+
+    private var size: Text {
+        let size = project.usage.total.formatted(.byteCount(style: .file))
+        guard let media = project.info?.media, media.copyID != nil else { return Text(verbatim: size) }
+        return switch (media.hasVideo, project.usage.shared > 0) {
+        case (true, true): Text("\(size) with a copy of the video, sharing space with other files")
+        case (true, false): Text("\(size) with a copy of the video")
+        case (false, true): Text("\(size) with a copy of the audio file, sharing space with other files")
+        case (false, false): Text("\(size) with a copy of the audio file")
         }
     }
 

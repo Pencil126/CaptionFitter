@@ -52,6 +52,10 @@ enum CoreMessages {
             case .tooLong: return String(localized: "The subtitle lines are too long for the model on this Mac. Choose Paste a Translation instead.")
             case .failed(let reason): return String(localized: "Can't translate the subtitles: \(reason)")
             }
+        case let error as MediaCopy.CopyError:
+            switch error {
+            case .originalChanged: return String(localized: "The file changed while it was being copied. Try again.")
+            }
         case let error as ProjectStore.StoreError:
             switch error {
             case .inUse: return String(localized: "Another copy of CaptionFitter is using your projects. Quit it, then try again.")

@@ -3966,6 +3966,366 @@
           }
         }
       }
+    },
+    "Keep a Copy of the Video" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留影片副本"
+          }
+        }
+      }
+    },
+    "Keep a Copy of the Audio File" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留音檔副本"
+          }
+        }
+      }
+    },
+    "With a copy, the project still works when the original is moved, deleted or on a disk that isn't connected." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留副本後，即使原始檔被搬移、刪除，或所在的磁碟沒有連接，專案仍可正常使用。"
+          }
+        }
+      }
+    },
+    "The original can't be found. The project uses its copy." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到原始檔，專案使用副本。"
+          }
+        }
+      }
+    },
+    "%@, sharing space with the original" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，與原始檔共用空間"
+          }
+        }
+      }
+    },
+    "Copying the file…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在複製檔案…"
+          }
+        }
+      }
+    },
+    "The file couldn't be copied: %@" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法複製檔案：%@"
+          }
+        }
+      }
+    },
+    "The file changed while it was being copied. Try again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案在複製時被修改了，請再試一次。"
+          }
+        }
+      }
+    },
+    "Delete the Copy" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除副本"
+          }
+        }
+      }
+    },
+    "Delete the copy of “%@”?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除「%@」的副本嗎？"
+          }
+        }
+      }
+    },
+    "Replace “%@”?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要替換「%@」嗎？"
+          }
+        }
+      }
+    },
+    "The original can't be found, so this copy may be the only one. Without it, you can still edit the subtitles, but not play or export the video." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到原始檔，這個副本可能是唯一的一份。刪除後仍可編輯字幕，但無法播放，也無法輸出影片。"
+          }
+        }
+      }
+    },
+    "The original can't be found, so the copy in this project may be the only one. It's deleted when you replace the file." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到原始檔，專案裡的副本可能是唯一的一份。替換檔案後，這個副本會被刪除。"
+          }
+        }
+      }
+    },
+    "Move “%@” to the Trash?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要將「%@」丟到垃圾桶嗎？"
+          }
+        }
+      }
+    },
+    "%@ with a copy of the video" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，含影片副本"
+          }
+        }
+      }
+    },
+    "%@ with a copy of the audio file" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，含音檔副本"
+          }
+        }
+      }
+    },
+    "Move %lld projects to the Trash?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Move %lld project to the Trash?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Move %lld projects to the Trash?"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要將 %lld 個專案丟到垃圾桶嗎？"
+          }
+        }
+      }
+    },
+    "%lld projects, %@ used" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld project, %@ used"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld projects, %@ used"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個專案，使用 %@"
+          }
+        }
+      }
+    },
+    "%lld projects, %@ used, of which %@ in the Trash" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld project, %2$@ used, of which %3$@ in the Trash"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld projects, %2$@ used, of which %3$@ in the Trash"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 個專案，使用 %2$@（垃圾桶 %3$@）"
+          }
+        }
+      }
+    },
+    "The originals of %lld projects can't be found, so the copies in the projects may be the only ones. After 7 days in the Trash, they're deleted." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The original of %lld project can't be found, so the copy in the project may be the only one. After 7 days in the Trash, it's deleted."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The originals of %lld projects can't be found, so the copies in the projects may be the only ones. After 7 days in the Trash, they're deleted."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %lld 個專案找不到原始檔，專案裡的副本可能是唯一的一份。丟到垃圾桶 7 天後，副本會一起刪除。"
+          }
+        }
+      }
+    },
+    "You can't undo this. The originals of %lld projects can't be found, so the copies in the projects may be the only ones." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You can't undo this. The original of %lld project can't be found, so the copy in the project may be the only one."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You can't undo this. The originals of %lld projects can't be found, so the copies in the projects may be the only ones."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個動作無法還原。有 %lld 個專案找不到原始檔，專案裡的副本可能是唯一的一份。"
+          }
+        }
+      }
+    },
+    "%@ with a copy of the video, sharing space with other files" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，含影片副本，與其他檔案共用空間"
+          }
+        }
+      }
+    },
+    "%@ with a copy of the audio file, sharing space with other files" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，含音檔副本，與其他檔案共用空間"
+          }
+        }
+      }
+    },
+    "%@ shared with other files" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另有 %@ 與其他檔案共用"
+          }
+        }
+      }
+    },
+    "Copies can share their data with the original or with each other. Deleting a project only frees that space when nothing else uses it." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "副本可能與原始檔或其他副本共用資料。沒有其他檔案使用這些資料時，刪除專案才會釋出空間。"
+          }
+        }
+      }
+    },
+    "The original can't be found, so the copy in this project may be the only one. After 7 days in the Trash, it's deleted." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到原始檔，專案裡的副本可能是唯一的一份。丟到垃圾桶 7 天後，副本會一起刪除。"
+          }
+        }
+      }
+    },
+    "You can't undo this. The original can't be found, so the copy in this project may be the only one." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個動作無法還原。找不到原始檔，專案裡的副本可能是唯一的一份。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

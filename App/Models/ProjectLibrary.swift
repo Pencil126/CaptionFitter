@@ -135,6 +135,41 @@ final class ProjectLibrary {
         try store.sync { try $0.save(change.id, content: change.content, info: change.info, isNew: change.isNew) }
     }
 
+    // MARK: - Copies of videos
+
+    /// The copy of a project's video; nil if there is none.
+    func copy(of media: ProjectMedia?, in id: UUID) -> URL? {
+        guard let copyID = media?.copyID else { return nil }
+        return store?.sync { $0.copy(copyID, of: id) }
+    }
+
+    /// Prepares a copy for a project that is on disk.
+    func newCopy(of file: URL, for id: UUID) throws -> MediaCopy {
+        try connected().sync { try $0.newCopy(of: file, for: id) }
+    }
+
+    /// Removes the copies that a project doesn't use any more, once it has been saved without them.
+    func removeCopies(of id: UUID, except copyID: UUID?) {
+        changeCount += 1
+        store?.sync { $0.removeCopies(of: id, except: copyID) }
+        refresh()
+    }
+
+    /// How many of the projects have a copy of a video that can't be found any more. Nothing
+    /// else may be left of those.
+    nonisolated static func countOnlyCopies(in entries: [ProjectEntry]) async -> Int {
+        await withTaskGroup(of: Bool.self) { group in
+            for entry in entries where entry.hasCopy {
+                group.addTask {
+                    // If the project can't be read, nobody knows where the original is.
+                    guard let media = entry.info?.media, media.copyID != nil else { return true }
+                    return await MediaAccess.original(of: media) == nil
+                }
+            }
+            return await group.reduce(0) { $0 + ($1 ? 1 : 0) }
+        }
+    }
+
     // MARK: - Changes in the list
 
     func rename(_ id: UUID, to name: String) async throws {

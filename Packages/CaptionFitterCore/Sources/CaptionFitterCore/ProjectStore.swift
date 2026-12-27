@@ -7,6 +7,7 @@ import Foundation
 ///     <id>/project.json     what the list shows
 ///     <id>/content.json     the transcript, the subtitles and the settings
 ///     <id>/thumbnail.jpg    a frame of the video; missing if there is none
+///     <id>/Media/<id>/…     the copy of the video, if the project keeps one
 ///     Trash/<id>/…          the same, and trashed.json with the time it was moved there
 ///
 /// Everything is done on a queue of its own, in the order of the calls: the user never waits
@@ -47,6 +48,7 @@ public actor ProjectStore {
         static let thumbnail = "thumbnail.jpg"
         static let trashed = "trashed.json"
         static let tags = "tags.json"
+        static let media = "Media"
     }
 
     private let folder: URL
@@ -93,10 +95,18 @@ public actor ProjectStore {
         }
     }
 
+    /// Also removes copies of the video that are left over from when the app quit unexpectedly.
     public func load(_ id: UUID) throws -> (content: ProjectContent, info: ProjectInfo) {
         let project = try existing(id, in: folder)
         let content = try read(ProjectContent.self, from: project.appendingPathComponent(FileName.content))
-        return (content, try info(in: project))
+        let info = try info(in: project)
+        // If the info is damaged, it isn't known which copy is the right one, so all of them stay.
+        if let saved = try? read(ProjectInfo.self, from: project.appendingPathComponent(FileName.info)) {
+            // If this fails, the copy is found again the next time.
+            if saved.media?.copyID != info.media?.copyID { try? save(id, info: info) }
+            removeCopies(of: id, except: info.media?.copyID)
+        }
+        return (content, info)
     }
 
     /// - Parameters:
@@ -151,6 +161,60 @@ public actor ProjectStore {
         } else if FileManager.default.fileExists(atPath: file.path) {
             try FileManager.default.removeItem(at: file)
         }
+    }
+
+    // MARK: - Copies of videos
+
+    /// The file of a copy; nil if it isn't there.
+    public func copy(_ copyID: UUID, of id: UUID) -> URL? {
+        file(ofCopy: copyID, in: url(of: id, in: folder))
+    }
+
+    /// Prepares a copy of the video for a project that is on disk. It belongs to the project
+    /// once that has been saved with its id, and only then may an earlier copy be removed.
+    public func newCopy(of source: URL, for id: UUID) throws -> MediaCopy {
+        let media = try existing(id, in: folder).appendingPathComponent(FileName.media, isDirectory: true)
+        let copyID = UUID()
+        let copy = MediaCopy(
+            id: copyID, source: source,
+            unfinished: media.appendingPathComponent("\(copyID.uuidString).incomplete", isDirectory: true),
+            finished: media.appendingPathComponent(copyID.uuidString, isDirectory: true)
+        )
+        try FileManager.default.createDirectory(at: copy.unfinished, withIntermediateDirectories: true)
+        return copy
+    }
+
+    /// Doesn't fail: what is left is removed the next time the project is opened.
+    public func removeCopies(of id: UUID, except copyID: UUID?) {
+        let media = url(of: id, in: folder).appendingPathComponent(FileName.media, isDirectory: true)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: media.path)) ?? [] where name != copyID?.uuidString {
+            try? FileManager.default.removeItem(at: media.appendingPathComponent(name))
+        }
+        // Only works if it is empty.
+        rmdir(media.path)
+    }
+
+    /// The complete copies in a project, the newest first.
+    private func copies(in project: URL) -> [(id: UUID, file: MediaFile)] {
+        let media = project.appendingPathComponent(FileName.media, isDirectory: true)
+        let found = ((try? ids(in: media)) ?? []).compactMap { id -> (id: UUID, file: MediaFile, made: Date)? in
+            guard let url = file(ofCopy: id, in: project), var file = MediaFile(at: url) else { return nil }
+            // Where the original was, it doesn't tell.
+            file.folder = ""
+            let made = try? media.appendingPathComponent(id.uuidString).resourceValues(forKeys: [.creationDateKey]).creationDate
+            return (id, file, made ?? .distantPast)
+        }
+        return found.sorted { $0.made > $1.made }.map { ($0.id, $0.file) }
+    }
+
+    private func file(ofCopy copyID: UUID, in project: URL) -> URL? {
+        let copy = project.appendingPathComponent(FileName.media, isDirectory: true).appendingPathComponent(copyID.uuidString, isDirectory: true)
+        let files = (try? FileManager.default.contentsOfDirectory(at: copy, includingPropertiesForKeys: nil)) ?? []
+        // It is called what the original was called then, but that may have changed since. The
+        // Finder leaves small files of its own in folders someone has looked at.
+        return files.filter { $0.lastPathComponent != ".DS_Store" && !$0.lastPathComponent.hasPrefix("._") }
+            .compactMap { url in MediaFile(at: url).map { (url, $0.size) } }
+            .max { $0.1 < $1.1 }?.0
     }
 
     // MARK: - Trash
@@ -242,23 +306,34 @@ public actor ProjectStore {
             entry.problem = error as? StoreError ?? .unreadable(error.localizedDescription)
         }
         entry.usage = DiskUsage(of: project)
+        entry.hasCopy = !copies(in: project).isEmpty
         let thumbnail = project.appendingPathComponent(FileName.thumbnail)
         entry.thumbnailDate = try? thumbnail.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         return entry
     }
 
     /// If only the info is damaged, it is worked out again from the content. That loses the
-    /// name, the tags and the video, but not the work. Nothing is written: until the project
-    /// is saved again, a version that can read the file has everything.
+    /// name, the tags and the video unless there is a copy of it, but not the work. Nothing is
+    /// written: until the project is saved again, a version that can read the file has everything.
     private func info(in project: URL) throws -> ProjectInfo {
         do {
-            return try read(ProjectInfo.self, from: project.appendingPathComponent(FileName.info))
+            var info = try read(ProjectInfo.self, from: project.appendingPathComponent(FileName.info))
+            if let media = info.media, media.copyID == nil {
+                // The app may have quit, or the disk may have been full, before the copy was
+                // noted down. It is better kept than lost, whatever went wrong.
+                info.media?.copyID = copies(in: project).first { $0.file.hasSameContent(as: media.file) }?.id
+            }
+            return info
         } catch StoreError.damaged {
             let contentFile = project.appendingPathComponent(FileName.content)
             let content = try read(ProjectContent.self, from: contentFile)
             let saved = try contentFile.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             var info = ProjectInfo(created: saved ?? .distantPast)
             info.updateCounts(from: content.document)
+            if let copy = copies(in: project).first {
+                info.media = ProjectMedia(bookmark: nil, file: copy.file)
+                info.media?.copyID = copy.id
+            }
             return info
         }
     }

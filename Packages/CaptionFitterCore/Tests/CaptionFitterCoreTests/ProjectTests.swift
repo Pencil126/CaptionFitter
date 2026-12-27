@@ -51,6 +51,7 @@ private let sampleInfo: ProjectInfo = {
         file: MediaFile(name: "Video.mp4", folder: "/Movies/", size: 1234, modified: now.addingTimeInterval(-day)),
         duration: 100, hasVideo: false
     )
+    info.media?.copyID = UUID()
     info.position = 12.5
     info.updateCounts(from: sampleContent.document)
     return info
@@ -208,6 +209,180 @@ private func equalProperties(_ a: Any, _ b: Any) -> [String] {
         try await store.putBack(id)
         try await store.setThumbnail(nil, of: id)
         #expect(await store.thumbnail(of: id) == nil)
+    }
+
+    // MARK: Copies of videos
+
+    /// Makes a video, and a project that knows where it is.
+    private func addWithVideo(to store: ProjectStore) async throws -> (id: UUID, video: URL, info: ProjectInfo) {
+        let video = root.appendingPathComponent("Interview 1.mp4")
+        try Data((0..<100_000).map { UInt8(truncatingIfNeeded: $0 &* 31) }).write(to: video)
+        try FileManager.default.setAttributes([.modificationDate: now - day], ofItemAtPath: video.path)
+        var info = sampleInfo
+        info.media = ProjectMedia(bookmark: Data([1]), file: try #require(MediaFile(at: video)))
+        let id = UUID()
+        try await store.save(id, content: sampleContent, info: info, isNew: true)
+        return (id, video, info)
+    }
+
+    private func copyNames(_ id: UUID) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: file("\(id)/Media").path)) ?? []
+    }
+
+    @Test(arguments: [true, false])
+    func keepsACopyOfTheVideo(isCloned: Bool) async throws {
+        let store = try ProjectStore(folder: folder)
+        var (id, video, info) = try await addWithVideo(to: store)
+        // The copy of a locked file must not be locked.
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: video.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: video.path) }
+
+        let copy = try await store.newCopy(of: video, for: id)
+        #expect(await store.copy(copy.id, of: id) == nil)
+        if isCloned {
+            guard try root.resourceValues(forKeys: [.volumeSupportsFileCloningKey]).volumeSupportsFileCloning == true else { return }
+            #expect(try copy.clone())
+        } else {
+            try await copy.copyData { #expect($0 > 0 && $0 <= 1) }
+        }
+        let url = try #require(await store.copy(copy.id, of: id))
+        #expect(url.lastPathComponent == "Interview 1.mp4")
+        #expect(FileManager.default.contentsEqual(atPath: url.path, andPath: video.path))
+        #expect(try #require(MediaFile(at: url)).hasSameContent(as: #require(MediaFile(at: video))))
+
+        info.media?.copyID = copy.id
+        try await store.save(id, info: info)
+        await store.removeCopies(of: id, except: copy.id)
+        #expect(try await store.load(id).info == info && copyNames(id) == [copy.id.uuidString])
+
+        // It goes to the Trash and back with the project, and is gone with it.
+        try await store.moveToTrash(id, now: now)
+        try await store.putBack(id)
+        #expect(await store.copy(copy.id, of: id) != nil)
+        await store.removeCopies(of: id, except: nil)
+        #expect(!exists("\(id)/Media") && FileManager.default.fileExists(atPath: video.path))
+    }
+
+    @Test func aCopyIsReplacedOnlyOnceTheProjectIsSaved() async throws {
+        let store = try ProjectStore(folder: folder)
+        var (id, video, info) = try await addWithVideo(to: store)
+        let old = try await store.newCopy(of: video, for: id)
+        try await old.copyData { _ in }
+        info.media?.copyID = old.id
+        try await store.save(id, info: info)
+
+        // The same name, so they must not get in each other's way.
+        try Data(count: 5000).write(to: video)
+        let new = try await store.newCopy(of: video, for: id)
+        try await new.copyData { _ in }
+        #expect(Set(copyNames(id)) == [old.id.uuidString, new.id.uuidString])
+
+        // The app quit before the project was saved, so the old one still counts.
+        #expect(try await store.load(id).info.media?.copyID == old.id)
+        #expect(copyNames(id) == [old.id.uuidString])
+    }
+
+    @Test func aCopyThatIsCancelledLeavesNothing() async throws {
+        let store = try ProjectStore(folder: folder)
+        var (id, video, info) = try await addWithVideo(to: store)
+        let old = try await store.newCopy(of: video, for: id)
+        try await old.copyData { _ in }
+        info.media?.copyID = old.id
+        try await store.save(id, info: info)
+
+        try Data(count: 50_000_000).write(to: video)
+        let new = try await store.newCopy(of: video, for: id)
+        let task = Task { try await new.copyData { _ in withUnsafeCurrentTask { $0?.cancel() } } }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(copyNames(id) == [old.id.uuidString] && copyExists(old.id, in: id))
+
+        try FileManager.default.removeItem(at: video)
+        let missing = try await store.newCopy(of: video, for: id)
+        await #expect(throws: CocoaError.self) { try await missing.copyData { _ in } }
+        #expect(copyNames(id) == [old.id.uuidString])
+    }
+
+    private func copyExists(_ copyID: UUID, in id: UUID) -> Bool { exists("\(id)/Media/\(copyID)/Interview 1.mp4") }
+
+    @Test func aVideoThatChangesWhileItIsCopiedIsNotKept() async throws {
+        let store = try ProjectStore(folder: folder)
+        let (id, video, _) = try await addWithVideo(to: store)
+        try Data(count: 20_000_000).write(to: video)
+        let copy = try await store.newCopy(of: video, for: id)
+        await #expect(throws: MediaCopy.CopyError.self) {
+            try await copy.copyData { _ in try? Data(count: 20_000_001).write(to: video) }
+        }
+        #expect(copyNames(id) == [])
+    }
+
+    @Test func openingCleansUpAfterACrash() async throws {
+        let store = try ProjectStore(folder: folder)
+        let (id, video, info) = try await addWithVideo(to: store)
+        // One that was finished, but the project wasn't saved with it, and one that was not finished.
+        let copy = try await store.newCopy(of: video, for: id)
+        try await copy.copyData { _ in }
+        let unfinished = try await store.newCopy(of: video, for: id)
+        try Data(count: 10).write(to: unfinished.unfinished.appendingPathComponent("Interview 1.mp4"))
+        // The list knows about it even before the project is opened.
+        let entry = try #require(try await store.entries(now: now).first)
+        #expect(entry.hasCopy && entry.info?.media?.copyID == copy.id)
+        #expect(try await store.load(id).info.media?.copyID == copy.id)
+        #expect(copyNames(id) == [copy.id.uuidString])
+        #expect(try String(contentsOf: folder.appendingPathComponent("\(id)/project.json"), encoding: .utf8).contains(copy.id.uuidString))
+
+        // A copy of something else is of no use.
+        try await store.save(id, info: info)
+        try Data(count: 10).write(to: video)
+        let other = try await store.newCopy(of: video, for: id)
+        try await other.copyData { _ in }
+        await store.removeCopies(of: id, except: other.id)
+        #expect(try await store.load(id).info.media?.copyID == nil)
+        #expect(!exists("\(id)/Media"))
+    }
+
+    @Test func filesOfTheFinderAreNotTakenForTheCopy() async throws {
+        let store = try ProjectStore(folder: folder)
+        var (id, video, info) = try await addWithVideo(to: store)
+        let copy = try await store.newCopy(of: video, for: id)
+        try await copy.copyData { _ in }
+        info.media?.copyID = copy.id
+        try await store.save(id, info: info)
+        let place = folder.appendingPathComponent("\(id)/Media/\(copy.id)")
+        for name in [".DS_Store", "._Interview 1.mp4"] { try Data(count: 1_000_000).write(to: place.appendingPathComponent(name)) }
+        #expect(await store.copy(copy.id, of: id)?.lastPathComponent == "Interview 1.mp4")
+
+        // Without the copy, they are all that is left.
+        try FileManager.default.removeItem(at: place.appendingPathComponent("Interview 1.mp4"))
+        #expect(await store.copy(copy.id, of: id) == nil)
+        #expect(try await store.entries(now: now).first?.hasCopy == false)
+    }
+
+    @Test func theListKnowsAboutTheCopyOfAProjectThatCannotBeRead() async throws {
+        let store = try ProjectStore(folder: folder)
+        let (id, video, _) = try await addWithVideo(to: store)
+        #expect(try await store.entries(now: now).first?.hasCopy == false)
+        try await store.newCopy(of: video, for: id).copyData { _ in }
+        try replace("\(id)/project.json", with: "{")
+        try replace("\(id)/content.json", with: "{")
+        try await store.moveToTrash(id, now: now)
+        let entry = try #require(try await store.entries(now: now).first)
+        #expect(entry.problem == .damaged && entry.info == nil && entry.hasCopy)
+    }
+
+    @Test func aDamagedInfoDoesNotCostTheCopy() async throws {
+        let store = try ProjectStore(folder: folder)
+        var (id, video, info) = try await addWithVideo(to: store)
+        let copy = try await store.newCopy(of: video, for: id)
+        try await copy.copyData { _ in }
+        info.media?.copyID = copy.id
+        try await store.save(id, info: info)
+        try FileManager.default.removeItem(at: video)
+
+        try replace("\(id)/project.json", with: "{")
+        let media = try #require(try await store.load(id).info.media)
+        #expect(media.copyID == copy.id && media.bookmark == nil && media.file.folder == "")
+        #expect(media.file.hasSameContent(as: try #require(info.media).file) && media.file.name == "Interview 1.mp4")
+        #expect(await store.copy(copy.id, of: id) != nil)
     }
 
     @Test func daysUntilDeletion() {

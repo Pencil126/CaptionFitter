@@ -202,6 +202,8 @@ public struct ProjectEntry: Identifiable, Equatable, Sendable {
     /// When it was moved to the Trash; nil if it isn't in there.
     public var trashed: Date?
     public var usage = DiskUsage()
+    /// Whether there is a copy of the video in it, even if the project can't be read.
+    public var hasCopy = false
     /// When the picture was made; nil if there is none.
     public var thumbnailDate: Date?
 

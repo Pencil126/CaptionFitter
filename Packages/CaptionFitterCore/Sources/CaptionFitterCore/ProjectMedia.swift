@@ -10,6 +10,9 @@ public struct ProjectMedia: Equatable, Codable, Sendable {
     /// Length in seconds; nil until it is known.
     public var duration: Double?
     public var hasVideo: Bool
+    /// The copy the project keeps of the file; nil if it only knows where the file is. The
+    /// rest always describes the original.
+    public var copyID: UUID?
 
     public init(bookmark: Data?, file: MediaFile, duration: Double? = nil, hasVideo: Bool = true) {
         self.bookmark = bookmark
@@ -23,6 +26,7 @@ public struct ProjectMedia: Equatable, Codable, Sendable {
 public struct MediaFile: Equatable, Codable, Sendable {
     public var name: String
     /// Path of the folder it was in, to suggest it when exporting and to help find a lost file.
+    /// Empty if that isn't known.
     public var folder: String
     public var size: Int64
     public var modified: Date
@@ -59,6 +63,108 @@ public struct MediaFile: Equatable, Codable, Sendable {
     /// Whether `url` is in a Trash. A file in there can still be opened, but not for long.
     public static func isInTrash(_ url: URL) -> Bool {
         !Set(url.pathComponents).isDisjoint(with: [".Trash", ".Trashes"])
+    }
+}
+
+/// A copy of a video or audio file that is being made for a project.
+///
+/// This doesn't happen on the store's queue, because saving would have to wait for it. Until
+/// the copy is complete, its folder has a name that nothing else uses.
+public struct MediaCopy: Sendable {
+    public enum CopyError: LocalizedError {
+        /// The original isn't the same any more as when copying began.
+        case originalChanged
+
+        public var errorDescription: String? {
+            "The file changed while it was being copied."
+        }
+    }
+
+    public let id: UUID
+    let source: URL
+    let unfinished: URL
+    let finished: URL
+
+    private var target: URL { unfinished.appendingPathComponent(source.lastPathComponent) }
+
+    /// Makes a copy that shares its data with the original, which takes no time and no space.
+    /// Returns false if that isn't possible, usually because they are on different disks.
+    public func clone() throws -> Bool {
+        let original = MediaFile(at: source)
+        let isCloned = source.withUnsafeFileSystemRepresentation { from in
+            target.withUnsafeFileSystemRepresentation { to in
+                guard let from, let to, clonefile(from, to, UInt32(CLONE_NOOWNERCOPY)) == 0 else { return false }
+                var values = stat()
+                guard lstat(to, &values) == 0 else { return false }
+                // A file that is only in iCloud has nothing to share yet.
+                guard values.st_flags & UInt32(SF_DATALESS) == 0 else { return false }
+                // The copy of a locked file is locked too, and then it couldn't be deleted.
+                let locks = UInt32(UF_IMMUTABLE | UF_APPEND)
+                return values.st_flags & locks == 0 || lchflags(to, values.st_flags & ~locks) == 0
+            }
+        }
+        guard isCloned else {
+            try? FileManager.default.removeItem(at: target)
+            return false
+        }
+        try finish(copying: original)
+        return true
+    }
+
+    /// Copies all the data. If that fails or is cancelled, nothing is left of it.
+    public func copyData(progress: @Sendable (Double) -> Void) async throws {
+        do {
+            guard let original = MediaFile(at: source) else { throw CocoaError(.fileReadNoSuchFile) }
+            // Filling up the disk first would keep the user's work from being saved.
+            let space = try unfinished.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                .volumeAvailableCapacityForImportantUsage ?? 0
+            if space > 0, space < original.size { throw CocoaError(.fileWriteOutOfSpace) }
+
+            try Data().write(to: target, options: .withoutOverwriting)
+            let input = try FileHandle(forReadingFrom: source)
+            let output = try FileHandle(forWritingTo: target)
+            var count: Int64 = 0
+            while true {
+                try Task.checkCancellation()
+                let size = try autoreleasepool {
+                    let data = try input.read(upToCount: 8 << 20) ?? Data()
+                    try output.write(contentsOf: data)
+                    return data.count
+                }
+                guard size > 0 else { break }
+                count += Int64(size)
+                progress(min(1, Double(count) / Double(max(1, original.size))))
+                await Task.yield()
+            }
+            // The user may delete the original as soon as this is done.
+            try output.synchronize()
+            try output.close()
+            // Together with the size, this is how the copy is recognised.
+            try FileManager.default.setAttributes([.modificationDate: original.modified], ofItemAtPath: target.path)
+            try finish(copying: original)
+        } catch {
+            discard()
+            throw error
+        }
+    }
+
+    public func discard() {
+        try? FileManager.default.removeItem(at: unfinished)
+    }
+
+    private func finish(copying original: MediaFile?) throws {
+        guard let original, let now = MediaFile(at: source), let copy = MediaFile(at: target),
+              now.hasSameContent(as: original), copy.hasSameContent(as: original)
+        else {
+            discard()
+            throw CopyError.originalChanged
+        }
+        do {
+            try FileManager.default.moveItem(at: unfinished, to: finished)
+        } catch {
+            discard()
+            throw error
+        }
     }
 }
 

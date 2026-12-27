@@ -75,6 +75,21 @@ struct EditorView: View {
             TranslationSheet(undoManager: undoManager)
                 .environment(model)
         }
+        .confirmationDialog(copyQuestionTitle, isPresented: Binding(
+            get: { model.copyQuestion != nil },
+            set: { if !$0 { model.copyQuestion = nil } }
+        ), titleVisibility: .visible, presenting: model.copyQuestion) { question in
+            switch question {
+            case .remove: Button("Delete the Copy", role: .destructive) { model.removeCopy() }
+            case .replace(let file): Button("Replace the File", role: .destructive) { model.keepCopy(of: file) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { question in
+            switch question {
+            case .remove: Text("The original can't be found, so this copy may be the only one. Without it, you can still edit the subtitles, but not play or export the video.")
+            case .replace: Text("The original can't be found, so the copy in this project may be the only one. It's deleted when you replace the file.")
+            }
+        }
         .background {
             PlaybackKeys { key in
                 guard model.mediaURL != nil else { return false }
@@ -89,6 +104,12 @@ struct EditorView: View {
         }
         // Menu commands and leaving the project need it, and can't get it themselves.
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
+    }
+
+    private var copyQuestionTitle: LocalizedStringKey {
+        let name = model.media?.file.name ?? ""
+        if case .replace = model.copyQuestion { return "Replace “\(name)”?" }
+        return "Delete the copy of “\(name)”?"
     }
 
     private func saveProblem(_ reason: String) -> some View {
