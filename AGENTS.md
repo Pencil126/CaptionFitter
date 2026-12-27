@@ -16,6 +16,8 @@ CaptionFitter 是原生 Swift／SwiftUI 的 macOS App：把使用者提供的逐
 - **介面用詞是「逐字稿」與「字幕」**，不要寫「文稿」。「歌詞」只出現在「搜尋歌詞」這個來源選項，其他地方不強調歌曲。
 - **介面有英文與繁體中文，跟隨系統語言**。英文是原文（開發語言），繁體中文是翻譯；系統語言兩者都不是時顯示英文。不加 App 內的語言選單，使用者可在系統設定中為單一 App 指定語言。
 - **使用者提供的逐字稿與貼上的翻譯不做簡轉繁**，照原樣使用。自動辨識出來的文字則在語系為繁體中文時轉成繁體。
+- **專案（儲存的工作）的規則**：影片預設只記住位置，副本由使用者對個別專案勾選；App 只在輸出成功後自動加上「已輸出」，不自動移除任何標籤；刪除先進 App 裡的垃圾桶，7 天後才真的刪除；專案開著時開啟另一支影片，每次都詢問；原始影片永遠不刪除。
+- **專案相關的按鈕與選單不加刪節號**：「立即刪除」「清空垃圾桶」「重新命名」「編輯標籤」。垃圾桶按鈕不顯示數量。
 - **Repo 是公開的**。不要提交影音檔、字幕檔、歌詞、模型檔，也不要把個人路徑、帳號或金鑰寫進程式或文件。`.gitignore` 已排除常見的副檔名。
 
 ## 協作方式
@@ -30,13 +32,13 @@ CaptionFitter 是原生 Swift／SwiftUI 的 macOS App：把使用者提供的逐
 
 ```
 App/                        SwiftUI 介面（Xcode 的資料夾同步群組）
-  Models/                   AppModel（主視窗狀態）、ModelManager、Updater、FontCatalog、AlignmentLog、CoreMessages
-  Views/                    各面板、設定、輸出與翻譯視窗、字型清單、播放快捷鍵
+  Models/                   AppDelegate（結束 App 前儲存）、AppModel（主視窗狀態與開著的專案）、ProjectLibrary（專案清單、標籤）、MediaAccess（影片的存取權與書籤）、ModelManager、Updater、FontCatalog、AlignmentLog、CoreMessages
+  Views/                    ProjectsView（專案清單）、EditorView（編輯畫面）、TagViews、各面板、設定、輸出與翻譯視窗、字型清單、播放快捷鍵
   Localizable.xcstrings     字串目錄：英文原文與繁體中文翻譯
 Packages/CaptionFitterCore/ 核心邏輯的 Swift Package，不依賴介面
   Sources/CaptionFitterCore/
   Sources/captionfitter-cli/ 命令列工具，用來不開 App 測試核心
-  Tests/CaptionFitterCoreTests/ CoreTests、TranslationTests（提示詞與配對）、OnDeviceTranslatorTests（用假的模型）
+  Tests/CaptionFitterCoreTests/ CoreTests、ProjectTests（專案的儲存、垃圾桶、標籤、影片副本）、TranslationTests（提示詞與配對）、OnDeviceTranslatorTests（用假的模型）
 Config/Info.plist           Sparkle 的設定（更新來源、公鑰、預設偏好），與自動產生的 Info.plist 合併
 CaptionFitter.xcodeproj
 website/                    介紹網站（Nuxt + Tailwind CSS），部署到 Cloudflare Workers
@@ -64,6 +66,9 @@ website/                    介紹網站（Nuxt + Tailwind CSS），部署到 Cl
 | `BilingualPage.swift` | 原文與翻譯並列的頁面：把各列分成「幾行原文，接著同樣行數的翻譯」，取最合理的分法 |
 | `OnDeviceTranslator.swift` | 用系統內建的模型（`FoundationModels`）翻譯 |
 | `ModelStore.swift` | 模型清單、下載、刪除 |
+| `Project.swift` | 專案存檔的型別：`ProjectContent`（逐字稿、設定、字幕、樣式）、`ProjectInfo`（名稱、標籤、日期、影片）、`ProjectTag`、`ProjectEntry` 與清單的篩選排序 |
+| `ProjectStore.swift` | 唯一讀寫專案資料夾的地方：儲存、鎖、垃圾桶、標籤、影片副本 |
+| `ProjectMedia.swift` | 影片檔的辨認（`MediaFile`）、副本（`MediaCopy`）、縮圖、佔用空間（`DiskUsage`） |
 
 `LineConfidence` 的意思：`good` 對上、`partial` 待檢查、`interpolated` 聲音中找不到（沒有時間，不顯示也不輸出）、`transcribed` 自動辨識（不在逐字稿中）、`manual` 使用者改過或標記為已檢查。
 
@@ -120,18 +125,23 @@ cd Packages/CaptionFitterCore && swift run -c release captionfitter-cli
 - **模型輸出每次執行都不同**。即使設定完全相同，不同程序的自由聽寫結果也會有差異；同一個程序內重複執行則相同。任何依賴聽寫結果的判斷都要跑多次看成功率，不能跑一次就下結論。命令列的 `--repeat` 可在同一程序內重複對齊。
 - **`CrossCheck` 的門檻是依單一支現場演唱影片調出來的**，偵測偶爾會漏抓或邊界偏移。調整門檻前先收集多次執行的紀錄再離線評估，不要憑感覺改數字。
 - **自由聽寫不重試（`retries: 0`）是刻意的**。重試會用隨機取樣，使唱歌的誤聽也得到高信心值，造成誤判。
-- **已知未解的問題**：專案擁有者回報「開啟 App 後第一次對齊常偵測不到講話」，目前無法重現。App 會把每次對齊寫成診斷紀錄，放在容器的 `Library/Logs/CaptionFitter/`（只留最近 30 筆，內含逐字稿，只在本機讀取）。對方回報失效時先讀這些紀錄。
+- **已知未解的問題**：專案擁有者回報「開啟 App 後第一次對齊常偵測不到講話」，目前無法重現。App 會把每次對齊寫成診斷紀錄，放在容器的 `Library/Logs/CaptionFitter/`（只留最近 30 筆，檔名結尾是專案的 id；專案永久刪除時，它的紀錄也一起刪除。內含逐字稿，只在本機讀取）。對方回報失效時先讀這些紀錄。
 - **本機翻譯一次只請模型翻一行，不要改成一次輸出整份編號清單**。清單會把同一句話的幾行併在一起，之後的翻譯全部錯位。先用英文重述整段、再逐行翻譯，也是比較過幾種做法後的選擇，日文的差別最明顯。改提示詞時用命令列跑多種語言，歌曲與講話都要測，逐行看結果；自動測試用的是假的模型，通過不代表翻得好。
 - **本機翻譯要用 `.permissiveContentTransformations`**。預設的防護機制會拒絕翻譯無害但悲傷或激烈的句子。
 - **本機翻譯只在 macOS 27.3 上測過**。macOS 26 的模型不同，可處理的長度只有一半（4,096 個 token），錯誤型別也不同，`translationError(for:)` 兩種都要處理。
 - **App 不連線到翻譯服務**。翻譯只有系統內建的模型，以及由使用者自己複製貼上兩種方式，README 與網站的隱私說明以此為前提。
+- **新版 App 一定要讀得回舊的專案**。每個檔案都有 `formatVersion`；`ProjectContent` 等型別的新欄位要在解碼時給預設值，舊專案才讀得回來。只有舊版 App 讀了會弄壞資料時才提高版本號，較新版本的專案只列出、不開啟也不覆寫。
+- **自動儲存靠觀察 `AppModel` 的 `content` 與 `info`**。要存進專案的新狀態必須加進 `content` 的讀與寫；播放時一直變動的值（例如 `currentTime`）不能放進去，否則播放時會不停存檔。
+- **切換專案後，前一個專案的非同步結果不能生效**。`await` 之後要確認工作沒被取消，或 `projectID` 沒變，再改狀態。要離開時才送出的欄位（例如時間）用 `startTyping(in:finish:)` 登記，儲存前才不會漏掉。
+- **影片副本可能是唯一的一份**。會刪除副本的新操作，要先用 `MediaAccess.original(of:)` 確認原始檔還在，不在就詢問；先存好專案，才刪舊副本。
+- **同時只有一個 CaptionFitter 能使用專案資料夾**（`ProjectStore` 的 `flock`）。從 Xcode 執行前要先結束已安裝的版本。
 - **換掉整份字幕時要帶過副字幕**。重新對齊會產生新的行，`carryOverSecondaryText(from:)` 依文字找回原本的副字幕；新增會取代 `document` 的功能時沿用這個做法。
 - **介面無法自動驗證**。能編譯不等於畫面正確；排版、快捷鍵、浮動面板的行為都要請對方實際操作確認，並在回報中寫明沒驗證過。
 - **播放快捷鍵不是選單快捷鍵**。方向鍵由 `PlaybackKeys` 攔截，編輯文字時必須放行，否則游標移動與選取會壞掉。新增不帶修飾鍵的快捷鍵時沿用這個做法。
-- **`SubtitleStyle` 與 `SecondarySubtitleStyle` 會存進使用者設定**。新增欄位要在自訂的解碼中給預設值，否則舊設定會讀不回來；改預設值不會影響已存在的設定。
+- **`SubtitleStyle` 與 `SecondarySubtitleStyle` 會存進專案與使用者設定**（使用者設定是新專案的預設值）。新增欄位要在自訂的解碼中給預設值，否則舊設定與舊專案會讀不回來；改預設值不會影響已存在的設定。
 - **預覽與輸出共用 `SubtitleRenderer`**，尺寸都是影片高度的比例。改字幕外觀時兩邊會一起變，這是刻意的。
 - **影片輸出不放大也不補格**。輸出選項只列出低於原始影片的畫質與幀率。
-- **App 在沙盒中**，只能讀寫使用者透過對話框或拖放選取的檔案；一次輸出多個檔案時每個都要各自詢問位置。
+- **App 在沙盒中**，只能讀寫使用者透過對話框或拖放選取的檔案；下次打開時靠專案裡的安全範圍書籤取回讀取權，書籤要在選取或拖放的當下建立。一次輸出多個檔案時每個都要各自詢問位置。
 - **Sparkle 在沙盒中靠安裝服務更新 App**，需要 `Config/Info.plist` 的 `SUEnableInstallerLauncherService` 與 entitlements 中的兩個 mach-lookup 例外，不要移除。`Config/Info.plist` 不能搬進 `App/`：同步群組會把它當成資源複製，造成建置錯誤。
 - **EdDSA 私鑰遺失就無法再推送更新**，已安裝的使用者只能手動重新下載。私鑰在專案擁有者的鑰匙圈與 GitHub Secret 中，要另外備份。
 
@@ -197,3 +207,12 @@ cd Packages/CaptionFitterCore && swift run -c release captionfitter-cli
 | 找不到（聲音中沒有這一行） | not found |
 | 自動聽寫（不在逐字稿中） | transcribed |
 | 逐字稿以外的講話 | speech that isn't in the transcript |
+| 專案 | project |
+| 標籤 | tag |
+| 對齊中／校對中／翻譯中／等待輸出／已輸出 | Aligning／Reviewing／Translating／Ready to Export／Exported |
+| 垃圾桶／丟到垃圾桶 | Trash／Move to Trash |
+| 還原（從垃圾桶） | Put Back |
+| 保留影片副本 | Keep a Copy of the Video |
+| 檔案遺失／尋找檔案… | Missing File／Locate File… |
+
+「標籤」只指專案的標籤；設定視窗的分頁寫「分頁」，模型旁的「建議」等寫「標示」。
