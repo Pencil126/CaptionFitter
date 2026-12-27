@@ -60,4 +60,4 @@ If an answer is incomplete, apply the lines that matched, click **Translate…**
 
 How secondary subtitles look, and whether they go above or below the main ones, is set under **Subtitle Style**. When you export, you can choose both subtitles or just one of them. See the Subtitle style and Export pages.
 
-Subtitles aren't kept after you quit the app or open another file. To keep a translation for later, export an SRT subtitle file with **Main and secondary**. After aligning the same transcript again, paste the contents of that file under **Paste a Translation**, and every line gets its translation back.
+Secondary subtitles are saved in the project together with the main ones. To take a translation to another project, export an SRT subtitle file with **Main and secondary**. After aligning the same transcript there, paste the contents of that file under **Paste a Translation**, and every line gets its translation.

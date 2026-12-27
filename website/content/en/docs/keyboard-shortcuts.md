@@ -1,8 +1,18 @@
 ---
 title: Keyboard shortcuts
-description: Keys for playback, aligning, editing, and exporting.
-order: 7
+description: Keys for projects, playback, aligning, editing, and exporting.
+order: 8
 ---
+
+## Projects
+
+| Key    | Action                                              |
+| ------ | --------------------------------------------------- |
+| ⌘N     | New Project                                         |
+| ⌘O     | Open Video or Audio…                                |
+| ⌘S     | Save (projects are also saved automatically)        |
+| Return | Open the project selected in the list               |
+| ⌫      | Move the projects selected in the list to the Trash |
 
 ## Playback
 
@@ -22,7 +32,6 @@ You can also click the preview to play or pause.
 
 | Key | Action                                    |
 | --- | ----------------------------------------- |
-| ⌘O  | Open Video or Audio…                      |
 | ⌘↩  | Align Subtitles (or Transcribe Subtitles) |
 | ⌘Z  | Undo                                      |
 | ⇧⌘Z | Redo                                      |
@@ -34,6 +43,6 @@ You can also click the preview to play or pause.
 
 While you're typing subtitle text, the arrow keys move the cursor and select text instead of moving the playhead.
 
-The playback keys also don't work before a file is opened, or while the Export or Translate Subtitles window is open.
+The playback keys also don't work when the project has no file to play, or while the Export or Translate Subtitles window is open.
 
-Settings › **General** › **Keyboard Shortcuts** lists the playback keys too.
+Settings › **General** › **Keyboard Shortcuts** lists the most common keys too.

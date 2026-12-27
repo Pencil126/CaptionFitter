@@ -14,7 +14,7 @@ Under **Content**, choose:
 - **Video with subtitles**: a new video with the subtitles drawn onto the picture, using your subtitle style.
 - **Both**
 
-For an audio file, only an SRT subtitle file can be exported.
+For an audio file, only an SRT subtitle file can be exported. The same goes for a video that can't be found; see the Projects page.
 
 When there are secondary subtitles, **Subtitles** lets you choose which ones to export, for the SRT file and the video alike:
 
@@ -40,7 +40,7 @@ Only options lower than the original video are listed. Export never upscales the
 
 Click **Export…**. A save dialog opens for each file: **Save SRT Subtitle File**, then **Save Video with Subtitles**. The first dialog opens in the original file's folder. The SRT file is named after the original, and the video gets `-subtitled` added to the name. When you export only the secondary subtitles, both get `-secondary` instead. The video is saved as `.mov` when the original is a `.mov` file or ProRes, and as `.mp4` otherwise. If you cancel a dialog, nothing is written. The exported video can't replace the original.
 
-The progress of a video export appears at the bottom of the left panel; click **Cancel** to stop it. When the export finishes, the file is shown in Finder.
+The progress of a video export appears at the bottom of the left panel; click **Cancel** to stop it. When the export finishes, the file is shown in Finder, and the project gets the **Exported** tag.
 
 Subtitles in an exported video are part of the picture and can't be turned off or edited afterward. To change them, edit them in CaptionFitter and export again.
 

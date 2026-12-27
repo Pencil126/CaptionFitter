@@ -54,4 +54,6 @@ To give a not-found line a time, select it and set **Start** and **End**.
 
 Every change can be undone with Edit › Undo (⌘Z) and redone with ⇧⌘Z. Typing in one line counts as a single step. Aligning again over existing subtitles can be undone too.
 
-Opening another video or audio file starts over with an empty list, so export your subtitles first.
+Your changes are saved in the project automatically. After you leave the project or quit the app, earlier changes can no longer be undone.
+
+The subtitles stay when you choose another video or audio file with **Change…**. See the Projects page.

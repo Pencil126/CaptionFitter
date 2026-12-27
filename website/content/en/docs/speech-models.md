@@ -1,12 +1,12 @@
 ---
 title: Speech models
 description: Download, delete, and choose the speech models that recognize speech on your Mac.
-order: 8
+order: 9
 ---
 
 Speech models recognize speech on your Mac; your video is never uploaded. Larger models are more accurate but take longer to download and run. You need at least one model to align subtitles.
 
-Open Settings (⌘,) and select the **Speech Models** tab. In the main window, you can also click the gear button next to **Model**, or **Download a Speech Model…** if you don't have a model yet.
+Open Settings (⌘,) and select the **Speech Models** tab. In an open project, you can also click the gear button next to **Model**, or **Download a Speech Model…** if you don't have a model yet.
 
 ## Download a model
 
@@ -23,7 +23,7 @@ Getting the list and downloading need an internet connection. If the list can't 
 
 If you have more than one model, choose the one to use in either place:
 
-- In the main window, under **Recognition**, from the **Model** menu
+- In an open project, under **Recognition**, from the **Model** menu
 - In the **Downloaded** section, by clicking the circle next to a model
 
 The app remembers your choice.

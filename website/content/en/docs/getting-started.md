@@ -33,18 +33,20 @@ CaptionFitter needs a speech model to align subtitles. Before you align for the 
 2. Select the **Speech Models** tab.
 3. Click **Download** next to a model. Models marked **Best for This Mac** or **Recommended** suit your Mac.
 
-Until a model is downloaded, the main window shows a **Download a Speech Model…** button that opens the same tab. Downloading needs an internet connection. See the Speech models page for more.
+Until a model is downloaded, the left panel of an open project shows a **Download a Speech Model…** button that opens the same tab. Downloading needs an internet connection. See the Speech models page for more.
 
 ## Make your first subtitles
 
-The main window has the setup panel on the left, the preview at the top right, and the subtitle editor below the preview.
+The app opens with the list of your projects, which is empty at first.
 
-1. **Add a video or audio file.** Click **Choose a file, or drag one into the window**, drag a file into the window, or choose File › **Open Video or Audio…** (⌘O).
+1. **Add a video or audio file.** Drag a file into the window, or choose File › **Open Video or Audio…** (⌘O). The app creates a project and opens it, with the setup panel on the left, the preview at the top right, and the subtitle editor below the preview.
 2. **Choose the language.** Under **Recognition**, set **Language** to the language actually spoken or sung in the video.
 3. **Provide a transcript.** Under **Transcript**, choose **Paste**, **Transcribe**, or **Lyrics**. See the Transcript sources page.
 4. **Align.** Click **Align Subtitles** (⌘↩). Progress appears at the bottom of the panel; click **Cancel** to stop.
 5. **Review.** Check the marked lines in the subtitle editor. See the Review and edit page.
 6. **Export.** Click **Export** in the toolbar (⌘E). See the Export page.
+
+Your work is saved in the project automatically, so you can leave at any time and continue later. See the Projects page.
 
 To show a translation as well, add secondary subtitles before you export. See the Secondary subtitles and translation page.
 

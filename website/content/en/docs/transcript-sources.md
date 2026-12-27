@@ -39,7 +39,7 @@ If nothing is found, try other keywords or paste a transcript instead. After ali
 
 ## Choose the language
 
-Under **Recognition**, set **Language** to the language actually spoken or sung in the video; recognition is more accurate that way. The options are 中文（繁體）, 中文（简体）, 粵語, English, 日本語, 한국어, Español, Français, Deutsch, and **Detect Automatically**. Your choice is remembered.
+Under **Recognition**, set **Language** to the language actually spoken or sung in the video; recognition is more accurate that way. The options are 中文（繁體）, 中文（简体）, 粵語, English, 日本語, 한국어, Español, Français, Deutsch, and **Detect Automatically**. Each project remembers its own language, and a new project starts with the one you chose last.
 
 If most subtitles don't match the audio after aligning, the app warns you: the transcript may not match the video, or the wrong language may be selected.
 

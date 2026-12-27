@@ -4,7 +4,7 @@ description: Set the font, size, colors, shadow, and position of subtitles; the 
 order: 5
 ---
 
-Click **Subtitle Style** in the toolbar to change how subtitles look. Changes show up in the preview right away, and your settings are remembered for next time.
+Click **Subtitle Style** in the toolbar to change how subtitles look. Changes show up in the preview right away. Each project remembers its own style, and a new project starts with the style you changed last.
 
 ## Settings
 
