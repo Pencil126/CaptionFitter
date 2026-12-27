@@ -653,7 +653,7 @@ private func equalProperties(_ a: Any, _ b: Any) -> [String] {
         #expect(TimeText.parse("83.45") == 83.45)
         #expect(TimeText.parse(" 1:23,45 ") == 83.45)
         #expect(TimeText.parse("1:01:02.5") == 3662.5)
-        for text in ["", ":", "1:2:3:4", "-1", "1:-2", "one", "inf", "nan", "1e99", "99999999999999999999"] {
+        for text in ["", ":", "1:2:3:4", "-1", "1:-2", "one", "inf", "nan", "1e99", "99999999999999999999", "0:07.100:09.00"] {
             #expect(TimeText.parse(text) == nil, "\(text)")
         }
     }

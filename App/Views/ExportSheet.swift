@@ -73,8 +73,8 @@ struct ExportSheet: View {
                         }
                     }
                     .disabled(content.wrappedValue == .srt)
-                } else {
-                    Text("This file has no picture, so only an SRT subtitle file can be exported.")
+                } else if !model.hasVideo {
+                    Text(onlySRTReason)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -101,6 +101,13 @@ struct ExportSheet: View {
             .padding([.horizontal, .bottom], 20)
         }
         .frame(width: 440)
+    }
+
+    /// Why there is no choice; only shown for files without a picture.
+    private var onlySRTReason: LocalizedStringKey {
+        if model.media?.hasVideo == false { return "This file has no picture, so only an SRT subtitle file can be exported." }
+        if model.isLocatingMedia { return "Looking for the file…" }
+        return "Without its video, only an SRT subtitle file can be exported."
     }
 
     private var content: Binding<ExportContent> {

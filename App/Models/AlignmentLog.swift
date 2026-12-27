@@ -5,6 +5,7 @@ import Foundation
 /// that went wrong can be compared with one that went right. Nothing leaves this Mac.
 enum AlignmentLog {
     struct Run {
+        var projectID: UUID?
         /// 1 for the first alignment since the app was opened.
         var ordinal: Int
         /// Whether the speech model had to be loaded for this run.
@@ -66,7 +67,9 @@ enum AlignmentLog {
         let manager = FileManager.default
         do {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-            try text.write(to: folder.appendingPathComponent("align-\(stamp.string(from: Date())).txt"), atomically: true, encoding: .utf8)
+            // The time comes first, because the names decide which runs are the oldest.
+            let name = ["align", stamp.string(from: Date()), run.projectID?.uuidString].compactMap(\.self).joined(separator: "-")
+            try text.write(to: folder.appendingPathComponent("\(name).txt"), atomically: true, encoding: .utf8)
             // Keep only the most recent runs.
             let files = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { $0.lastPathComponent.hasPrefix("align-") }

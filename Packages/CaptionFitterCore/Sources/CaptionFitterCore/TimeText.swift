@@ -9,13 +9,13 @@ public enum TimeText {
         return h > 0 ? String(format: "%d:%02d:%02d.%02d", h, m, s, c) : String(format: "%d:%02d.%02d", m, s, c)
     }
 
-    /// Accepts `ss`, `m:ss` or `h:mm:ss`, each with an optional fraction.
+    /// Accepts `ss`, `m:ss` or `h:mm:ss`; the seconds may have a fraction.
     public static func parse(_ text: String) -> Double? {
         let parts = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".").split(separator: ":")
         guard (1...3).contains(parts.count) else { return nil }
         var total = 0.0
-        for part in parts {
-            guard let value = Double(part), value >= 0 else { return nil }
+        for (index, part) in parts.enumerated() {
+            guard let value = Double(part), value >= 0, index == parts.count - 1 || !part.contains(".") else { return nil }
             total = total * 60 + value
         }
         // `Double` also reads "inf" and "1e99", which can't be shown as a time again.

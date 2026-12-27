@@ -26,6 +26,16 @@
         }
       }
     },
+    "“%@” hasn't finished, and you'll have to start it again. Everything else is saved." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」還沒完成，下次需要重新開始。其他內容都已儲存。"
+          }
+        }
+      }
+    },
     "%@ (%@)" : {
       "comment" : "Font weight: the translated name, then the font's own name",
       "localizations" : {
@@ -350,6 +360,16 @@
         }
       }
     },
+    "Another copy of CaptionFitter is using your projects. Quit it, then try again." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一個 CaptionFitter 正在使用你的專案。請先結束它，再試一次。"
+          }
+        }
+      }
+    },
     "Apple Intelligence doesn't support %@. Choose Paste a Translation instead." : {
       "localizations" : {
         "zh-Hant" : {
@@ -497,6 +517,16 @@
         }
       }
     },
+    "Before you open another file, cancel the work in progress or wait until it's done." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要開啟其他檔案，請先取消進行中的工作，或等它完成。"
+          }
+        }
+      }
+    },
     "Below Main" : {
       "localizations" : {
         "zh-Hant" : {
@@ -595,6 +625,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法取得模型清單，請檢查網路連線後重新整理。"
+          }
+        }
+      }
+    },
+    "Can't open %@. Choose video or audio files that QuickTime Player can play." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟 %@。請選擇 QuickTime Player 能播放的影片或音檔。"
+          }
+        }
+      }
+    },
+    "Can't open the project: %@" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟專案：%@"
           }
         }
       }
@@ -783,6 +833,16 @@
         }
       }
     },
+    "Choose the video or audio file for this project" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇這個專案的影片或音檔"
+          }
+        }
+      }
+    },
     "Content" : {
       "localizations" : {
         "zh-Hant" : {
@@ -809,6 +869,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製提示詞"
+          }
+        }
+      }
+    },
+    "Create %lld Projects" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建立 %lld 個專案"
+          }
+        }
+      }
+    },
+    "Create a project for each of the %lld files?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要為這 %lld 個檔案各建立一個專案嗎？"
           }
         }
       }
@@ -860,6 +940,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自動偵測"
+          }
+        }
+      }
+    },
+    "Discard Changes" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放棄修改"
           }
         }
       }
@@ -920,6 +1010,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "把檔案拖進視窗，或按 ⌘O 開啟"
+          }
+        }
+      }
+    },
+    "Drag a video or audio file into the window. Your work is saved as a project, so you can continue at any time." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把影片或音檔拖進視窗。做到一半的工作會存成專案，隨時可以接著做。"
           }
         }
       }
@@ -1151,6 +1251,16 @@
         }
       }
     },
+    "Go back to the list. Your work is saved." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到專案清單，內容會自動儲存"
+          }
+        }
+      }
+    },
     "Heavy" : {
       "comment" : "Font weight",
       "localizations" : {
@@ -1162,12 +1272,32 @@
         }
       }
     },
+    "If you replace the file of this project, its transcript and its subtitles stay." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果替換這個專案的檔案，逐字稿與字幕都會保留。"
+          }
+        }
+      }
+    },
     "Jump to this passage and play it" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳到這一段並播放"
+          }
+        }
+      }
+    },
+    "Keep Working" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續工作"
           }
         }
       }
@@ -1229,6 +1359,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "載入語音模型…"
+          }
+        }
+      }
+    },
+    "Locate File…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尋找檔案…"
+          }
+        }
+      }
+    },
+    "Looking for the file…" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在尋找檔案…"
           }
         }
       }
@@ -1386,6 +1536,16 @@
         }
       }
     },
+    "Missing File" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案遺失"
+          }
+        }
+      }
+    },
     "Model" : {
       "localizations" : {
         "zh-Hant" : {
@@ -1436,6 +1596,16 @@
         }
       }
     },
+    "New Project" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增專案"
+          }
+        }
+      }
+    },
     "No fonts match “%@”" : {
       "localizations" : {
         "zh-Hant" : {
@@ -1456,12 +1626,32 @@
         }
       }
     },
+    "No Projects Yet" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有專案"
+          }
+        }
+      }
+    },
     "No Speech Model Downloaded" : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未下載語音模型"
+          }
+        }
+      }
+    },
+    "No subtitles yet" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有字幕"
           }
         }
       }
@@ -1573,6 +1763,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只補空白的行"
+          }
+        }
+      }
+    },
+    "Open" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟"
+          }
+        }
+      }
+    },
+    "Open “%@”" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟「%@」"
+          }
+        }
+      }
+    },
+    "Open that project to continue where you left off." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟那個專案，可以從上次停下的地方繼續。"
+          }
+        }
+      }
+    },
+    "Open Video or Audio" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟影片或音檔"
           }
         }
       }
@@ -1809,6 +2039,36 @@
         }
       }
     },
+    "Projects" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "專案"
+          }
+        }
+      }
+    },
+    "Quit" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束"
+          }
+        }
+      }
+    },
+    "Quit before the work is done?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作還沒完成，要結束嗎？"
+          }
+        }
+      }
+    },
     "Reading audio…" : {
       "localizations" : {
         "zh-Hant" : {
@@ -1920,6 +2180,16 @@
         }
       }
     },
+    "Replace the File" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替換檔案"
+          }
+        }
+      }
+    },
     "Resolution" : {
       "localizations" : {
         "zh-Hant" : {
@@ -1966,6 +2236,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "長度相符"
+          }
+        }
+      }
+    },
+    "Save" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存"
           }
         }
       }
@@ -2293,6 +2573,16 @@
         }
       }
     },
+    "Start a project without a video or audio file (⌘N)" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增還沒有影片或音檔的專案（⌘N）"
+          }
+        }
+      }
+    },
     "Strong" : {
       "comment" : "Shadow",
       "localizations" : {
@@ -2384,6 +2674,16 @@
         }
       }
     },
+    "The file was moved or deleted, or its disk isn't connected. You can still edit the subtitles and export an SRT file." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案可能被搬移或刪除，或所在的磁碟沒有連接。仍然可以編輯字幕與輸出 SRT 字幕檔。"
+          }
+        }
+      }
+    },
     "The lyrics database returned an error (HTTP %lld)." : {
       "localizations" : {
         "zh-Hant" : {
@@ -2440,6 +2740,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主字幕的高度會同時移動兩者"
+          }
+        }
+      }
+    },
+    "The project can't be read: %@" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取專案：%@"
+          }
+        }
+      }
+    },
+    "The project couldn't be saved: %@" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存專案：%@"
+          }
+        }
+      }
+    },
+    "The project couldn't be saved." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存專案"
+          }
+        }
+      }
+    },
+    "The project is damaged." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "專案的檔案已損壞。"
+          }
+        }
+      }
+    },
+    "The project is no longer there." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "專案已經不存在。"
+          }
+        }
+      }
+    },
+    "The project that is open now will be saved and closed." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前開啟的專案會先儲存並關閉。"
+          }
+        }
+      }
+    },
+    "The project was saved by a newer version of CaptionFitter. Update the app to open it." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "專案是由較新版本的 CaptionFitter 儲存的，請更新 App 後再開啟。"
           }
         }
       }
@@ -2504,6 +2874,16 @@
         }
       }
     },
+    "There is already a project with “%@”." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」已經有一個專案"
+          }
+        }
+      }
+    },
     "Thin" : {
       "comment" : "Font weight",
       "localizations" : {
@@ -2551,6 +2931,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "會釋出 %@。之後需要時可以重新下載。"
+          }
+        }
+      }
+    },
+    "This isn't the same file as before. Check that the subtitles still fit." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個檔案和之前的不同，請確認字幕的時間是否仍然正確。"
           }
         }
       }
@@ -2707,6 +3097,16 @@
         }
       }
     },
+    "Try Again" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再試一次"
+          }
+        }
+      }
+    },
     "Turn on Apple Intelligence in System Settings to translate on this Mac." : {
       "localizations" : {
         "zh-Hant" : {
@@ -2724,6 +3124,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "極細"
+          }
+        }
+      }
+    },
+    "Untitled Project" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命名專案"
           }
         }
       }
@@ -2819,6 +3229,16 @@
         }
       }
     },
+    "What do you want to do with “%@”?" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要怎麼處理「%@」？"
+          }
+        }
+      }
+    },
     "Where subtitles sit in the picture: 0% is the bottom, 100% the top" : {
       "localizations" : {
         "zh-Hant" : {
@@ -2849,12 +3269,52 @@
         }
       }
     },
+    "Without its video, only an SRT subtitle file can be exported." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到影片，只能輸出 SRT 字幕檔。"
+          }
+        }
+      }
+    },
     "You can edit them before aligning. Write out a repeated section as many times as it's sung." : {
       "localizations" : {
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "可在對齊前修改。重複的段落唱幾次就要有幾次。"
+          }
+        }
+      }
+    },
+    "Your Projects Can't Be Opened" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟專案"
+          }
+        }
+      }
+    },
+    "Use in This Project" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用在這個專案"
+          }
+        }
+      }
+    },
+    "The project that is open now has no video or audio file yet." : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前開啟的專案還沒有影片或音檔。"
           }
         }
       }

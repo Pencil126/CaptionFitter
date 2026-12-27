@@ -27,15 +27,47 @@ struct UnscriptedRegion: Identifiable, Equatable {
     var range: ClosedRange<Double>
 }
 
-/// State for the main window: the media, the script, the resulting subtitles and long-running work.
+/// Asks what to do with files the user has opened, when more than one answer makes sense.
+struct OpenQuestion {
+    var files: [OpenedMedia]
+    /// Files that were opened together with them, but can't be used.
+    var unusable: [MediaAccess] = []
+    /// A project that was already made with the file.
+    var existing: ProjectEntry?
+}
+
+/// State for the main window: the open project with its media, script and subtitles, and long-running work.
 @MainActor
 @Observable
 final class AppModel {
+    // MARK: Project
+
+    let library: ProjectLibrary
+    /// The project being edited; nil while the list of projects is shown.
+    private(set) var projectID: UUID?
+    private(set) var info = ProjectInfo(created: .distantPast)
+    /// Whether the project was started just now, so that it may not be on disk yet.
+    private var isNew = false
+    /// What is on disk, or what a new project started with: until that changes, nothing is written.
+    private var saved = (content: ProjectContent(), info: ProjectInfo(created: .distantPast))
+    /// The save that was started last, until it succeeds. Before that, the disk may hold
+    /// something other than `saved`.
+    @ObservationIgnored private var unfinishedSave: (number: UUID, modifiedBefore: Date)?
+    /// Why the last changes couldn't be saved; nil when they could.
+    private(set) var saveError: String?
+    var question: OpenQuestion?
+    /// The field being edited, if it only takes over what is typed when the user leaves it.
+    @ObservationIgnored private var unfinishedField: (id: UUID, finish: () -> Void)?
+    /// The window's. Menu commands have no other way to get it.
+    @ObservationIgnored weak var undoManager: UndoManager?
+
     // MARK: Media
 
-    private(set) var mediaURL: URL?
-    private(set) var mediaDuration: Double = 0
-    private(set) var hasVideo = false
+    /// nil while the project has no file, or while it can't be found.
+    private var access: MediaAccess?
+    private(set) var isLocatingMedia = false
+    /// The file the subtitles were made for, if the project has another one now.
+    private var subtitledFile: MediaFile?
     /// Picture size and frame rate; nil for audio-only media.
     private(set) var videoInfo: VideoInfo?
     let player = AVPlayer()
@@ -44,9 +76,7 @@ final class AppModel {
 
     // MARK: Script
 
-    var languageID: String {
-        didSet { UserDefaults.standard.set(languageID, forKey: "languageID") }
-    }
+    var languageID = SpeechLanguage.default.id
     var source: ScriptSource = .paste
     var pastedScript = ""
     var autoWrap = false
@@ -71,22 +101,20 @@ final class AppModel {
     /// The region being transcribed right now.
     private(set) var fillingRegionID: UnscriptedRegion.ID?
     var followPlayback = true
-    var style: SubtitleStyle {
-        didSet { Self.save(style, forKey: "subtitleStyle") }
-    }
+    var style = SubtitleStyle()
     /// Whether the list and the preview show the secondary subtitles.
-    var showsSecondary: Bool {
-        didSet { UserDefaults.standard.set(showsSecondary, forKey: "showsSecondarySubtitles") }
-    }
-    var secondaryStyle: SecondarySubtitleStyle {
-        didSet { Self.save(secondaryStyle, forKey: "secondarySubtitleStyle") }
-    }
+    var showsSecondary = false
+    var secondaryStyle = SecondarySubtitleStyle()
 
     // MARK: Translation
 
     var showTranslation = false
-    /// Starts as the language the app is shown in. A choice lasts until the app quits.
-    var translationTargetID = SpeechLanguage.translationTarget(forLocalization: Bundle.main.preferredLocalizations.first).id
+    /// The language the app is shown in, until another one is chosen.
+    var translationTargetID: String {
+        get { chosenTranslationTargetID ?? SpeechLanguage.translationTarget(forLocalization: Bundle.main.preferredLocalizations.first).id }
+        set { chosenTranslationTargetID = newValue }
+    }
+    private var chosenTranslationTargetID: String?
     /// What the user says about the subtitles to get a better translation.
     var translationBackground = ""
 
@@ -102,17 +130,16 @@ final class AppModel {
     var needsModel = false
 
     private var workTask: Task<Void, Never>?
+    private var mediaTask: Task<Void, Never>?
+    private var searchTask: Task<Void, Never>?
     private var recognizer: (modelID: String, engine: WhisperRecognizer)?
     private var alignmentCount = 0
     private var lastCoalesceKey: String?
     private var timeObserver: Any?
     private var rateObservation: NSKeyValueObservation?
 
-    init() {
-        languageID = UserDefaults.standard.string(forKey: "languageID") ?? SpeechLanguage.default.id
-        style = Self.saved(forKey: "subtitleStyle") ?? SubtitleStyle()
-        showsSecondary = UserDefaults.standard.bool(forKey: "showsSecondarySubtitles")
-        secondaryStyle = Self.saved(forKey: "secondarySubtitleStyle") ?? SecondarySubtitleStyle()
+    init(library: ProjectLibrary) {
+        self.library = library
 
         FontCatalog.preload()
 
@@ -120,22 +147,25 @@ final class AppModel {
             forInterval: CMTime(value: 1, timescale: 20), queue: .main
         ) { [weak self] time in
             MainActor.assumeIsolated {
-                guard let self, time.seconds.isFinite else { return }
+                // Until a new file is ready, and after it was closed, the player reports other times.
+                guard let self, self.player.currentItem?.status == .readyToPlay, time.seconds.isFinite else { return }
                 self.currentTime = time.seconds
             }
         }
         rateObservation = player.observe(\.rate) { [weak self] player, _ in
             let playing = player.rate != 0
-            Task { @MainActor in self?.isPlaying = playing }
+            Task { @MainActor in
+                self?.isPlaying = playing
+                if !playing { self?.rememberPosition() }
+            }
         }
-    }
-
-    private static func save(_ value: some Encodable, forKey key: String) {
-        if let data = try? JSONEncoder().encode(value) { UserDefaults.standard.set(data, forKey: key) }
-    }
-
-    private static func saved<Value: Decodable>(forKey key: String) -> Value? {
-        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+        Task { [weak self] in
+            for await hasChanged in Observations({ [weak self] in self?.hasUnsavedChanges == true }) where hasChanged {
+                // Waits for what else changes in the meantime, so that typing doesn't mean a save for every letter.
+                try? await Task.sleep(for: .seconds(1))
+                await self?.save()
+            }
+        }
     }
 
     var language: SpeechLanguage {
@@ -157,47 +187,424 @@ final class AppModel {
         document.line(at: currentTime)
     }
 
-    // MARK: - Media
+    // MARK: - Projects
 
-    func chooseMedia() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.movie, .audio]
-        panel.allowsMultipleSelection = false
-        panel.message = String(localized: "Choose a video or audio file to add subtitles to")
-        if panel.runModal() == .OK, let url = panel.url {
-            loadMedia(url)
+    var projectName: String { CoreMessages.name(of: info) }
+
+    /// Whether another project can be opened right now.
+    var canOpen: Bool { library.obstacle == nil && !isWorking && !isAsking }
+
+    /// Whether something in front of the window waits for an answer.
+    private var isAsking: Bool { showExport || showTranslation || question != nil }
+
+    /// Starts a project, which is only kept if something is done in it.
+    func newProject(with file: OpenedMedia? = nil) {
+        guard closeProject() else { return }
+        show(UUID(), content: newContent(), info: ProjectInfo(created: .now), isNew: true)
+        if let file { replaceMedia(with: file) }
+    }
+
+    /// - Parameter file: the project's file, if the user has just chosen it.
+    func openProject(_ id: UUID, with file: OpenedMedia? = nil) {
+        guard closeProject() else { return }
+        do {
+            let project = try library.load(id)
+            show(id, content: project.content, info: project.info, isNew: false)
+            if let file { use(file) } else { locateMedia() }
+        } catch {
+            errorMessage = String(localized: "Can't open the project: \(CoreMessages.message(for: error))")
         }
     }
 
-    func loadMedia(_ url: URL) {
-        guard !isWorking else { return }
-        player.pause()
-        mediaURL = url
-        mediaDuration = 0
-        hasVideo = false
-        videoInfo = nil
-        document = SubtitleDocument()
-        selection = nil
-        report = nil
-        unscriptedRegions = []
-        translationBackground = ""
-        errorMessage = nil
-        lastCoalesceKey = nil
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
-        currentTime = 0
+    /// Goes back to the list of projects. Returns whether that was possible.
+    @discardableResult
+    func closeProject() -> Bool {
+        guard projectID != nil else { return true }
+        guard !isWorking, finishEditing() else { return false }
+        show(nil, content: ProjectContent(), info: ProjectInfo(created: .distantPast), isNew: false)
+        library.refresh()
+        return true
+    }
 
-        if trackName.isEmpty {
-            trackName = url.deletingPathExtension().lastPathComponent
+    /// Replaces everything that belongs to the project that was open.
+    private func show(_ id: UUID?, content: ProjectContent, info: ProjectInfo, isNew: Bool) {
+        // From here on, nothing they come up with is used.
+        mediaTask?.cancel()
+        searchTask?.cancel()
+        // Undoing must not bring back the subtitles of another project.
+        undoManager?.removeAllActions()
+        lastCoalesceKey = nil
+        unfinishedField = nil
+
+        // Otherwise the player goes on by itself as soon as it is given another file.
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        access = nil
+        isLocatingMedia = false
+        subtitledFile = nil
+        videoInfo = nil
+        currentTime = 0
+        selection = nil
+        isSearching = false
+        searchMessage = nil
+        showExport = false
+        showTranslation = false
+        errorMessage = nil
+        saveError = nil
+        unfinishedSave = nil
+
+        self.content = content
+        self.info = info
+        self.isNew = isNew
+        saved = (content, info)
+        projectID = id
+    }
+
+    /// Everything that is saved of the project besides its `info`.
+    private var content: ProjectContent {
+        get {
+            var content = ProjectContent()
+            content.languageID = languageID
+            content.source = source
+            content.pastedScript = pastedScript
+            content.autoWrap = autoWrap
+            content.maxLineWidth = maxLineWidth
+            content.trackName = trackName
+            content.artistName = artistName
+            content.lyrics = selectedResult
+            content.lyricsText = lyricsText
+            content.document = document
+            content.report = report
+            content.unscriptedRanges = unscriptedRegions.map(\.range)
+            content.style = style
+            content.showsSecondary = showsSecondary
+            content.secondaryStyle = secondaryStyle
+            content.translationTargetID = chosenTranslationTargetID
+            content.translationBackground = translationBackground
+            return content
         }
+        set {
+            languageID = newValue.languageID
+            source = newValue.source
+            pastedScript = newValue.pastedScript
+            autoWrap = newValue.autoWrap
+            maxLineWidth = newValue.maxLineWidth
+            trackName = newValue.trackName
+            artistName = newValue.artistName
+            searchResults = newValue.lyrics.map { [$0] } ?? []
+            selectedResultID = newValue.lyrics?.id
+            lyricsText = newValue.lyricsText
+            document = newValue.document
+            report = newValue.report
+            unscriptedRegions = newValue.unscriptedRanges.map { UnscriptedRegion(range: $0) }
+            style = newValue.style
+            showsSecondary = newValue.showsSecondary
+            secondaryStyle = newValue.secondaryStyle
+            chosenTranslationTargetID = newValue.translationTargetID
+            translationBackground = newValue.translationBackground
+        }
+    }
+
+    // MARK: - Saving
+
+    private var hasUnsavedChanges: Bool {
+        // Both are always read, because the autosave only notices changes of what was read here.
+        let hasOtherInfo = info != saved.info
+        let hasOtherContent = content != saved.content
+        return projectID != nil && (hasOtherInfo || hasOtherContent)
+    }
+
+    private func save() async {
+        guard let change = nextChange() else { return }
+        do {
+            try await library.save(change)
+            finishSaving(change)
+        } catch {
+            finishSaving(change, error: error)
+        }
+    }
+
+    /// Like `save`, but finished when it returns. Returns whether everything is on disk.
+    @discardableResult
+    func saveNow() -> Bool {
+        finishTyping()
+        guard let change = nextChange() else {
+            saveError = nil
+            return true
+        }
+        do {
+            try library.saveNow(change)
+            finishSaving(change)
+            return true
+        } catch {
+            finishSaving(change, error: error)
+            return false
+        }
+    }
+
+    /// Announces a field that takes over what is typed only when the user leaves it, so that
+    /// saving before that doesn't miss it.
+    func startTyping(in field: UUID, finish: @escaping () -> Void) {
+        unfinishedField = (field, finish)
+    }
+
+    /// Takes over what is typed in the field now, before something is done that depends on it.
+    func finishTyping() {
+        unfinishedField?.finish()
+    }
+
+    func stopTyping(in field: UUID) {
+        // The next field may have been faster.
+        if unfinishedField?.id == field { unfinishedField = nil }
+    }
+
+    /// Starts a save; nil if everything is on disk.
+    private func nextChange() -> ProjectLibrary.Change? {
+        guard let projectID, hasUnsavedChanges || unfinishedSave != nil else { return nil }
+        let content = content
+        var info = info
+        let isEdited = content != saved.content
+        if isEdited {
+            info.modified = .now
+            info.updateCounts(from: content.document)
+            keepSettings(of: content, changedFrom: saved.content)
+        }
+        // As long as it isn't certain what is on disk, the project is written as a whole.
+        let isWhole = isEdited || isNew || unfinishedSave != nil
+        let change = ProjectLibrary.Change(id: projectID, content: isWhole ? content : nil, info: info, isNew: isNew)
+        unfinishedSave = (change.number, self.info.modified)
+        return change
+    }
+
+    private func finishSaving(_ change: ProjectLibrary.Change, error: Error? = nil) {
+        // The project may have been closed in the meantime, or saved again.
+        guard let unfinishedSave, unfinishedSave.number == change.number else { return }
+        saveError = error.map(CoreMessages.message)
+        guard error == nil else { return }
+        self.unfinishedSave = nil
+        saved.info = change.info
+        if let content = change.content {
+            saved.content = content
+            // The rest may have changed since then.
+            if info.modified == unfinishedSave.modifiedBefore { info.modified = change.info.modified }
+            info.updateCounts(from: content.document)
+        }
+        isNew = false
+    }
+
+    /// Saves everything before the project is left. If that can't be done, the user decides
+    /// whether to leave it anyway.
+    func finishEditing() -> Bool {
+        // What was typed last may still be waiting to be confirmed in an input method.
+        if let editor = AppDelegate.window?.firstResponder as? NSTextView, editor.hasMarkedText() {
+            editor.unmarkText()
+            editor.inputContext?.discardMarkedText()
+        }
+        AppDelegate.window?.makeFirstResponder(nil)
+        rememberPosition()
+        while !saveNow() {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "The project couldn't be saved.")
+            alert.informativeText = saveError ?? ""
+            alert.addButton(withTitle: String(localized: "Try Again"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            alert.addButton(withTitle: String(localized: "Discard Changes")).hasDestructiveAction = true
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: continue
+            case .alertSecondButtonReturn: return false
+            default: return true
+            }
+        }
+        return true
+    }
+
+    /// Keeps where the playhead is. If there is no video now, the old place stays.
+    private func rememberPosition() {
+        if access != nil { info.position = currentTime }
+    }
+
+    // MARK: - Settings of new projects
+
+    /// A new project starts with the settings that were changed last, in whichever project that was.
+    private func newContent() -> ProjectContent {
+        let defaults = UserDefaults.standard
+        var content = ProjectContent()
+        content.languageID = defaults.string(forKey: "languageID") ?? content.languageID
+        content.showsSecondary = defaults.bool(forKey: "showsSecondarySubtitles")
+        content.style = Self.setting(forKey: "subtitleStyle") ?? content.style
+        content.secondaryStyle = Self.setting(forKey: "secondarySubtitleStyle") ?? content.secondaryStyle
+        return content
+    }
+
+    private func keepSettings(of content: ProjectContent, changedFrom old: ProjectContent) {
+        let defaults = UserDefaults.standard
+        if content.languageID != old.languageID { defaults.set(content.languageID, forKey: "languageID") }
+        if content.showsSecondary != old.showsSecondary { defaults.set(content.showsSecondary, forKey: "showsSecondarySubtitles") }
+        if content.style != old.style { defaults.set(try? JSONEncoder().encode(content.style), forKey: "subtitleStyle") }
+        if content.secondaryStyle != old.secondaryStyle {
+            defaults.set(try? JSONEncoder().encode(content.secondaryStyle), forKey: "secondarySubtitleStyle")
+        }
+    }
+
+    private static func setting<Value: Decodable>(forKey key: String) -> Value? {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+    }
+
+    // MARK: - Opening files
+
+    /// Asks for a file and opens it.
+    func chooseMedia() {
+        if let access = askForMedia(message: String(localized: "Choose a video or audio file to add subtitles to")) {
+            open([access], chosenIn: projectID)
+        }
+    }
+
+    /// Asks for another file for this project. The transcript and the subtitles stay.
+    func chooseReplacement() {
+        guard let access = askForMedia(message: String(localized: "Choose the video or audio file for this project")) else { return }
+        let id = projectID
         Task {
-            let asset = AVURLAsset(url: url)
-            let duration = (try? await asset.load(.duration).seconds) ?? 0
-            let videoTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
-            let info = await VideoInfo.load(from: url)
-            guard mediaURL == url else { return }
-            mediaDuration = duration.isFinite ? duration : 0
-            hasVideo = !videoTracks.isEmpty
-            videoInfo = info
+            let file = await OpenedMedia(access)
+            guard id == projectID, !isWorking else { return }
+            if let file { replaceMedia(with: file) } else { errorMessage = Self.message(forUnusable: [access]) }
+        }
+    }
+
+    private func askForMedia(message: String) -> MediaAccess? {
+        saveNow()
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = MediaAccess.contentTypes
+        panel.allowsMultipleSelection = false
+        panel.message = message
+        if isMediaMissing, let media { panel.directoryURL = URL(filePath: media.file.folder, directoryHint: .isDirectory) }
+        return panel.runModal() == .OK ? panel.url.map(MediaAccess.init(chosen:)) : nil
+    }
+
+    /// Opens files the user has chosen or dropped, or asks what to do with them.
+    /// - Parameter id: the project that was open then.
+    func open(_ files: [MediaAccess], chosenIn id: UUID?) {
+        Task {
+            var opened: [OpenedMedia] = []
+            var unusable: [MediaAccess] = []
+            for access in files {
+                if let file = await OpenedMedia(access) { opened.append(file) } else { unusable.append(access) }
+            }
+            if !opened.isEmpty { open(opened, unusable: unusable, chosenIn: id) }
+            // A question mentions them too, and while something is being worked on, no file can be opened.
+            if !unusable.isEmpty, question == nil, opened.isEmpty || !isWorking { errorMessage = Self.message(forUnusable: unusable) }
+        }
+    }
+
+    private func open(_ files: [OpenedMedia], unusable: [MediaAccess], chosenIn id: UUID?) {
+        guard !isWorking else {
+            errorMessage = String(localized: "Before you open another file, cancel the work in progress or wait until it's done.")
+            return
+        }
+        guard canOpen, let file = files.first else { return }
+        let isSingle = files.count == 1
+        let existing = isSingle ? library.project(madeWith: file.media.file, except: projectID) : nil
+        if projectID == nil {
+            if !isSingle { return newProjects(with: files) }
+            if existing == nil { return newProject(with: file) }
+        } else if isSingle {
+            if let media, media.file.hasSameContent(as: file.media.file) {
+                // The file the project already has. That is only news if it was missing.
+                if access == nil { use(file) }
+                return
+            }
+            // Unless the user went on to another project while a slow disk was being read.
+            if media == nil, existing == nil, id == projectID { return replaceMedia(with: file) }
+        }
+        question = OpenQuestion(files: files, unusable: unusable, existing: existing)
+    }
+
+    /// Makes a project for each file, and leaves the user in the list.
+    func newProjects(with files: [OpenedMedia]) {
+        guard closeProject() else { return }
+        Task {
+            do {
+                for file in files {
+                    var content = newContent()
+                    content.trackName = file.media.file.nameWithoutExtension
+                    var info = ProjectInfo(created: .now)
+                    info.media = file.media
+                    try await library.save(.init(id: UUID(), content: content, info: info, isNew: true))
+                }
+            } catch {
+                errorMessage = CoreMessages.message(for: error)
+            }
+            library.refresh()
+        }
+    }
+
+    static func message(forUnusable files: [MediaAccess]) -> String {
+        let names = files.map(\.url.lastPathComponent).formatted(.list(type: .and))
+        return String(localized: "Can't open \(names). Choose video or audio files that QuickTime Player can play.")
+    }
+
+    // MARK: - Media
+
+    /// What is known about the project's file, even if it can't be found; nil if it has none.
+    var media: ProjectMedia? { info.media }
+    /// nil if there is no file to play.
+    var mediaURL: URL? { access?.url }
+    var isMediaMissing: Bool { media != nil && access == nil && !isLocatingMedia }
+    var mediaDuration: Double { access == nil ? 0 : media?.duration ?? 0 }
+    var hasVideo: Bool { access != nil && media?.hasVideo == true }
+    /// Whether the subtitles may not fit the file.
+    var hasMediaChanged: Bool { subtitledFile != nil && !document.lines.isEmpty }
+
+    /// Gives the project another file.
+    func replaceMedia(with file: OpenedMedia) {
+        if media?.file.hasSameContent(as: file.media.file) != true {
+            info.modified = .now
+            selection = nil
+            searchMessage = nil
+        }
+        if trackName.isEmpty { trackName = file.media.file.nameWithoutExtension }
+        use(file)
+    }
+
+    /// Looks for the file of the project that was just opened.
+    private func locateMedia() {
+        guard let media else { return }
+        isLocatingMedia = true
+        mediaTask = Task {
+            // On a network disk, this can take a while.
+            let access = await Task.detached { MediaAccess(reopening: media) }.value
+            let file = await OpenedMedia(access)
+            guard !Task.isCancelled else { return }
+            isLocatingMedia = false
+            if let file { use(file) }
+        }
+    }
+
+    private func use(_ file: OpenedMedia) {
+        mediaTask?.cancel()
+        isLocatingMedia = false
+        rememberPosition()
+
+        let old = media
+        let isDifferent = old.map { !$0.file.hasSameContent(as: file.media.file) } ?? false
+        if isDifferent, subtitledFile == nil, !document.lines.isEmpty { subtitledFile = old?.file }
+        if subtitledFile?.hasSameContent(as: file.media.file) == true { subtitledFile = nil }
+        // These say something about the recording. They stay true of a version of the same length.
+        if isDifferent, abs((old?.duration ?? 0) - (file.media.duration ?? .infinity)) > 0.5 {
+            report = nil
+            unscriptedRegions = []
+            info.position = 0
+        }
+
+        player.pause()
+        player.replaceCurrentItem(with: AVPlayerItem(url: file.access.url))
+        access = file.access
+        info.media = file.media
+        seek(to: info.position)
+
+        videoInfo = nil
+        mediaTask = Task {
+            let info = await VideoInfo.load(from: file.access.url)
+            if !Task.isCancelled { videoInfo = info }
         }
     }
 
@@ -212,7 +619,8 @@ final class AppModel {
     }
 
     func seek(to time: Double) {
-        let clamped = min(max(0, time), max(mediaDuration, 0))
+        guard access != nil else { return }
+        let clamped = min(max(0, time), mediaDuration)
         currentTime = clamped
         player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
@@ -247,10 +655,12 @@ final class AppModel {
         searchMessage = nil
         let artist = artistName
         let duration = mediaDuration > 0 ? mediaDuration : nil
-        Task {
-            defer { isSearching = false }
+        searchTask = Task {
+            // After it was cancelled, another project may be open.
+            defer { if !Task.isCancelled { isSearching = false } }
             do {
                 let found = try await LRCLIBClient().search(track: track, artist: artist)
+                guard !Task.isCancelled else { return }
                 searchResults = LRCLIBClient.rank(found, mediaDuration: duration)
                 if searchResults.isEmpty {
                     searchMessage = String(localized: "No matching lyrics found. Try other keywords, or paste a transcript instead.")
@@ -260,6 +670,7 @@ final class AppModel {
                     selectResult(first.id)
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 searchResults = []
                 searchMessage = String(localized: "Search failed: \(CoreMessages.message(for: error))")
             }
@@ -361,7 +772,7 @@ final class AppModel {
 
                     alignmentCount += 1
                     let run = AlignmentLog.Run(
-                        ordinal: alignmentCount, loadedModel: loadedModel, modelID: modelID,
+                        projectID: projectID, ordinal: alignmentCount, loadedModel: loadedModel, modelID: modelID,
                         mediaName: url.lastPathComponent, sampleCount: samples.count,
                         audioChecksum: samples.reduce(0) { $0 + Double(abs($1)) },
                         language: language.id, scriptLines: lines,
@@ -380,8 +791,10 @@ final class AppModel {
                 selection = nil
                 lastCoalesceKey = nil
                 report = AlignmentReport(lines: result, mediaDuration: duration, scriptDuration: scriptDuration)
+                let previousFile = subtitledFile ?? media?.file
+                subtitledFile = nil
                 if !previous.lines.isEmpty {
-                    registerUndo(previous, name: String(localized: "Align Subtitles", comment: "Undo action name"), undoManager: undoManager)
+                    registerUndo(previous, madeFor: previousFile, name: String(localized: "Align Subtitles", comment: "Undo action name"), undoManager: undoManager)
                 }
             } catch is CancellationError {
                 // Cancelled by the user; keep whatever was there before.
@@ -476,23 +889,42 @@ final class AppModel {
         registerUndo(before, name: String(localized: name), undoManager: undoManager)
     }
 
-    private func registerUndo(_ snapshot: SubtitleDocument, name: String, undoManager: UndoManager?) {
+    /// - Parameter file: the file the subtitles were made for, if the change was to make them for the file the project has now.
+    private func registerUndo(_ snapshot: SubtitleDocument, madeFor file: MediaFile? = nil, name: String, undoManager: UndoManager?) {
         guard let undoManager else { return }
+        // One click can take over a typed time and then add a line. The undo manager would make a single step of both.
+        let isOwnStep = undoManager.groupsByEvent && undoManager.groupingLevel == 0
+        if isOwnStep {
+            undoManager.groupsByEvent = false
+            undoManager.beginUndoGrouping()
+        }
+        defer {
+            if isOwnStep {
+                undoManager.endUndoGrouping()
+                undoManager.groupsByEvent = true
+            }
+        }
         undoManager.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated {
                 let current = model.document
+                var currentFile: MediaFile?
+                if let file {
+                    currentFile = model.subtitledFile ?? model.media?.file
+                    model.subtitledFile = model.media?.file.hasSameContent(as: file) == true ? nil : file
+                }
                 model.document = snapshot
                 model.lastCoalesceKey = nil
                 if let selection = model.selection, model.document.index(of: selection) == nil {
                     model.selection = nil
                 }
-                model.registerUndo(current, name: name, undoManager: undoManager)
+                model.registerUndo(current, madeFor: currentFile, name: name, undoManager: undoManager)
             }
         }
         undoManager.setActionName(name)
     }
 
     func addLine(undoManager: UndoManager?) {
+        finishTyping()
         var newID: SubtitleLine.ID?
         edit("Add Subtitle", undoManager: undoManager) { document in
             if let selection {
@@ -513,12 +945,14 @@ final class AppModel {
 
     /// Splits the selected line at the playhead when it is inside the line, otherwise in the middle.
     func splitSelected(undoManager: UndoManager?) {
+        finishTyping()
         guard let id = selection else { return }
         let time = currentTime
         edit("Split Subtitle", undoManager: undoManager) { $0.split(id, time: time) }
     }
 
     func mergeSelectedWithNext(undoManager: UndoManager?) {
+        finishTyping()
         guard let id = selection else { return }
         edit("Merge Subtitles", undoManager: undoManager) { $0.mergeWithNext(id) }
     }
@@ -588,12 +1022,16 @@ final class AppModel {
 
     // MARK: - Export
 
+    var canExport: Bool { !document.lines.isEmpty && !isWorking }
+
     /// Asks where to save, then writes the subtitle file, the video, or both.
     func export(_ content: ExportContent, tracks: SubtitleTracks, options: VideoExportOptions) {
-        guard !document.lines.isEmpty, !isWorking, let mediaURL else { return }
+        guard canExport else { return }
+        saveNow()
         let wantsVideo = content != .srt && hasVideo
-        let baseName = mediaURL.deletingPathExtension().lastPathComponent
-        var directory = mediaURL.deletingLastPathComponent()
+        // Also without the video, the subtitles are named after it and suggested for its folder.
+        let baseName = media?.file.nameWithoutExtension ?? projectName
+        var directory = media.map { URL(filePath: $0.file.folder, directoryHint: .isDirectory) }
         // Exporting each subtitle on its own must not suggest the same file twice.
         let secondarySuffix = String(localized: "-secondary", comment: "Suffix added to the file name when exporting only the secondary subtitles")
 
@@ -615,7 +1053,7 @@ final class AppModel {
                 : String(localized: "-subtitled", comment: "Suffix added to the video's file name when exporting with subtitles")
             let name = baseName + suffix + "." + container.fileExtension
             guard let url = askDestination(type: container == .mov ? .quickTimeMovie : .mpeg4Movie, name: name, directory: directory, title: String(localized: "Save Video with Subtitles")) else { return }
-            guard url.standardizedFileURL != mediaURL.standardizedFileURL else {
+            guard url.standardizedFileURL != mediaURL?.standardizedFileURL else {
                 errorMessage = String(localized: "The exported file can't replace the original video.")
                 return
             }
@@ -631,7 +1069,7 @@ final class AppModel {
                 return
             }
         }
-        guard let videoURL else {
+        guard let videoURL, let mediaURL else {
             if let subtitleURL { NSWorkspace.shared.activateFileViewerSelecting([subtitleURL]) }
             return
         }
@@ -669,7 +1107,7 @@ final class AppModel {
         }
     }
 
-    private func askDestination(type: UTType, name: String, directory: URL, title: String) -> URL? {
+    private func askDestination(type: UTType, name: String, directory: URL?, title: String) -> URL? {
         let panel = NSSavePanel()
         panel.title = title
         panel.message = title

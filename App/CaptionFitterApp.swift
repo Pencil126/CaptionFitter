@@ -2,12 +2,14 @@ import SwiftUI
 
 @main
 struct CaptionFitterApp: App {
-    @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var modelManager = ModelManager()
     @State private var updater = Updater()
 
     var body: some Scene {
-        Window("CaptionFitter", id: "main") {
+        let model = delegate.model
+
+        Window("CaptionFitter", id: AppDelegate.windowID) {
             ContentView()
                 .environment(model)
                 .environment(modelManager)
@@ -19,13 +21,20 @@ struct CaptionFitterApp: App {
                     .disabled(!updater.canCheckForUpdates)
             }
             CommandGroup(replacing: .newItem) {
+                Button("New Project") { model.newProject() }
+                    .keyboardShortcut("n")
+                    .disabled(!model.canOpen)
                 Button("Open Video or Audio…") { model.chooseMedia() }
                     .keyboardShortcut("o")
+                    .disabled(!model.canOpen)
             }
             CommandGroup(after: .saveItem) {
+                Button("Save") { model.saveNow() }
+                    .keyboardShortcut("s")
+                    .disabled(model.projectID == nil)
                 Button("Export…") { model.showExport = true }
                     .keyboardShortcut("e")
-                    .disabled(model.document.lines.isEmpty || model.isWorking)
+                    .disabled(!model.canExport)
             }
         }
 

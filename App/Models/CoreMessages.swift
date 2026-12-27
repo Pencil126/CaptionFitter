@@ -52,6 +52,14 @@ enum CoreMessages {
             case .tooLong: return String(localized: "The subtitle lines are too long for the model on this Mac. Choose Paste a Translation instead.")
             case .failed(let reason): return String(localized: "Can't translate the subtitles: \(reason)")
             }
+        case let error as ProjectStore.StoreError:
+            switch error {
+            case .inUse: return String(localized: "Another copy of CaptionFitter is using your projects. Quit it, then try again.")
+            case .missing: return String(localized: "The project is no longer there.")
+            case .damaged: return String(localized: "The project is damaged.")
+            case .newerVersion: return String(localized: "The project was saved by a newer version of CaptionFitter. Update the app to open it.")
+            case .unreadable(let reason): return String(localized: "The project can't be read: \(reason)")
+            }
         default:
             return error.localizedDescription
         }
@@ -71,6 +79,12 @@ enum CoreMessages {
         case .unsupportedLanguage(let language):
             return String(localized: "Apple Intelligence doesn't support \(languageName(language)). Choose Paste a Translation instead.")
         }
+    }
+
+    /// What a project is called in the list and in the window's title.
+    static func name(of info: ProjectInfo?) -> String {
+        let untitled = String(localized: "Untitled Project")
+        return info?.name(untitled: untitled) ?? untitled
     }
 
     /// Language names are shown in their own language, so only "auto" needs translating.
