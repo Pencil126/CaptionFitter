@@ -87,6 +87,22 @@ enum CoreMessages {
         return info?.name(untitled: untitled) ?? untitled
     }
 
+    static func name(of tag: ProjectTag) -> String {
+        tag.name ?? defaultName(of: tag)
+    }
+
+    /// What a tag is called as long as the user hasn't renamed it.
+    static func defaultName(of tag: ProjectTag) -> String {
+        switch ProjectTag.BuiltIn(rawValue: tag.id) {
+        case .aligning: String(localized: "Aligning", comment: "Tag for a project")
+        case .reviewing: String(localized: "Reviewing", comment: "Tag for a project")
+        case .translating: String(localized: "Translating", comment: "Tag for a project")
+        case .readyToExport: String(localized: "Ready to Export", comment: "Tag for a project")
+        case .exported: String(localized: "Exported", comment: "Tag for a project")
+        case nil: String(localized: "New Tag", comment: "Name of a tag that was just added")
+        }
+    }
+
     /// Language names are shown in their own language, so only "auto" needs translating.
     static func languageName(_ language: SpeechLanguage) -> String {
         language.id == "auto" ? String(localized: "Detect Automatically", comment: "Speech language option") : language.displayName

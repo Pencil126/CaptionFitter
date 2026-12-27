@@ -26,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         isQuitting = false
-        if model.finishEditing() { return .terminateNow }
+        if model.finishEditing(), model.finishTags() { return .terminateNow }
         window?.makeKeyAndOrderFront(nil)
         return .terminateCancel
     }

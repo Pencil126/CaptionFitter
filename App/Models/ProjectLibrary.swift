@@ -28,6 +28,15 @@ final class ProjectLibrary {
     /// Why the projects can't be used; nil when they can.
     private(set) var obstacle: String?
 
+    /// In the order in which they are shown.
+    private(set) var tags = ProjectTag.builtIn
+    /// False if the saved tags can't be read. Then the built-in ones are shown, and nothing replaces the others.
+    private(set) var canEditTags = true
+    /// Why the tags can't be edited or weren't saved.
+    private(set) var tagProblem: String?
+    /// Whether the tags on disk are older, because they couldn't be saved.
+    @ObservationIgnored private var hasUnsavedTags = false
+
     @ObservationIgnored private var store: ProjectStore?
     /// What the list can't tell by itself, because it doesn't read the subtitles.
     @ObservationIgnored private var problemsWhenOpened: [UUID: ProjectStore.StoreError] = [:]
@@ -42,7 +51,10 @@ final class ProjectLibrary {
     /// Takes hold of the projects, which only one copy of the app can do at a time.
     func connect() {
         do {
-            if store == nil { store = try ProjectStore(folder: ProjectStore.defaultFolder()) }
+            if store == nil {
+                store = try ProjectStore(folder: ProjectStore.defaultFolder())
+                readTags()
+            }
             refresh()
         } catch {
             obstacle = CoreMessages.message(for: error)
@@ -52,6 +64,7 @@ final class ProjectLibrary {
     /// Reads the list again, and deletes what has been in the Trash long enough.
     func refresh() {
         guard let store else { return }
+        saveTags()
         Task {
             // If that fails, the list says how many days are left, and it is tried again the next time.
             if let deleted = try? await store.purge(now: .now) { forget(deleted) }
@@ -144,6 +157,10 @@ final class ProjectLibrary {
         }
     }
 
+    func setTag(_ tag: ProjectTag.ID, isOn: Bool, of ids: [UUID]) async throws {
+        try await change(ids) { try await $0.setTag(tag, isOn: isOn, of: $1) }
+    }
+
     /// Does something to each of the projects. One that fails doesn't stop the others.
     private func change(_ ids: [UUID], _ work: (ProjectStore, UUID) async throws -> Void) async throws {
         let store = try connected()
@@ -160,6 +177,51 @@ final class ProjectLibrary {
     private func forget(_ ids: [UUID]) {
         for id in ids { problemsWhenOpened[id] = nil }
         AlignmentLog.delete(of: ids)
+    }
+
+    // MARK: - Tags
+
+    private func readTags() {
+        do {
+            guard let store else { return }
+            tags = try store.sync { try $0.tags() }
+        } catch {
+            canEditTags = false
+            tagProblem = if case ProjectStore.StoreError.newerVersion = error {
+                String(localized: "The tags were saved by a newer version of CaptionFitter. Update the app to edit them.")
+            } else {
+                String(localized: "The tags can't be read: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Finished when it returns, so that quitting right after it loses nothing.
+    func save(_ tags: [ProjectTag]) {
+        guard canEditTags, tags != self.tags else { return }
+        self.tags = tags
+        hasUnsavedTags = true
+        saveTags()
+    }
+
+    /// Saves the tags if that didn't work before. Returns whether they are on disk.
+    @discardableResult
+    func saveTags() -> Bool {
+        guard hasUnsavedTags else { return true }
+        do {
+            try connected().sync { [tags] in try $0.save(tags) }
+            hasUnsavedTags = false
+            tagProblem = nil
+            return true
+        } catch {
+            tagProblem = String(localized: "The tags couldn't be saved: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// The tags of a project, without those that were deleted.
+    func tags(of info: ProjectInfo?) -> [ProjectTag] {
+        guard let info else { return [] }
+        return tags.filter { info.tagIDs.contains($0.id) }
     }
 
     // MARK: - Pictures

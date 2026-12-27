@@ -525,6 +525,23 @@ private func equalProperties(_ a: Any, _ b: Any) -> [String] {
 
     // MARK: Tags
 
+    @Test func taggingAProjectInTheList() async throws {
+        let store = try ProjectStore(folder: folder)
+        let id = try await add(to: store)
+        let before = try await store.load(id)
+        try await store.setTag("mine", isOn: true, of: id)
+        try await store.setTag("mine", isOn: true, of: id)
+        try await store.setTag("aligning", isOn: false, of: id)
+        let after = try await store.load(id)
+        #expect(after.info.tagIDs == ["translating", "mine"])
+        // It keeps its place in the list, and everything else.
+        #expect(after.info.modified == before.info.modified && after.info.media == before.info.media)
+        #expect(after.content == before.content)
+
+        try await store.moveToTrash(id, now: now)
+        await #expect(throws: ProjectStore.StoreError.missing) { try await store.setTag("mine", isOn: false, of: id) }
+    }
+
     @Test func tagsAreTheBuiltInOnesUntilTheyAreChanged() async throws {
         let store = try ProjectStore(folder: folder)
         #expect(try await store.tags() == ProjectTag.builtIn)

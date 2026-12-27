@@ -34,7 +34,7 @@ struct CaptionFitterApp: App {
                     .disabled(model.projectID == nil)
                 Button("Export…") { model.showExport = true }
                     .keyboardShortcut("e")
-                    .disabled(!model.canExport)
+                    .disabled(!model.canExport || model.showTags)
             }
         }
 

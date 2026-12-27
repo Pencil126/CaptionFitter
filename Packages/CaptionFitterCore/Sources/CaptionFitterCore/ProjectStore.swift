@@ -131,6 +131,13 @@ public actor ProjectStore {
         try save(id, info: info)
     }
 
+    /// Adds a tag to a project that isn't open, or removes it.
+    public func setTag(_ tag: ProjectTag.ID, isOn: Bool, of id: UUID) throws {
+        var info = try info(in: existing(id, in: folder))
+        info.setTag(tag, isOn: isOn)
+        try save(id, info: info)
+    }
+
     /// The picture for the list, also of a project in the Trash; nil if there is none.
     public func thumbnail(of id: UUID) -> Data? {
         [folder, trash].lazy.compactMap { try? Data(contentsOf: self.url(of: id, in: $0).appendingPathComponent(FileName.thumbnail)) }.first

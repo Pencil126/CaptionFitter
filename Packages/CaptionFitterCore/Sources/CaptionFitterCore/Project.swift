@@ -122,6 +122,11 @@ public struct ProjectInfo: Equatable, Codable, Sendable {
         reviewLineCount = document.lines.count(where: \.confidence.needsReview)
     }
 
+    public mutating func setTag(_ id: ProjectTag.ID, isOn: Bool) {
+        tagIDs.removeAll { $0 == id }
+        if isOn { tagIDs.append(id) }
+    }
+
     /// Notes that the subtitles have been exported, unless the user has deleted that tag.
     public mutating func addExportedTag(from tags: [ProjectTag]) {
         let id = ProjectTag.BuiltIn.exported.rawValue

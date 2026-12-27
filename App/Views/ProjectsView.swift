@@ -50,6 +50,14 @@ struct ProjectsView: View {
                 .help("Choose the order of the projects")
 
                 Button {
+                    model.editTags()
+                } label: {
+                    Label("Edit Tags", systemImage: "tag")
+                }
+                .disabled(!model.canOpen)
+                .help("Add, rename or delete tags")
+
+                Button {
                     model.newProject()
                 } label: {
                     Label("New Project", systemImage: "plus")
@@ -107,13 +115,21 @@ struct ProjectsView: View {
         var query = ProjectQuery()
         query.search = model.projectSearch
         query.order = order
+        if !model.showsTrash { query.tagID = model.tagFilter }
         return query.results(in: entries) { CoreMessages.name(of: $0.info) }
     }
 
     private var filterBar: some View {
         HStack(spacing: 8) {
-            PlaceButton(title: "All", count: model.library.entries.count { $0.trashed == nil }, isOn: !model.showsTrash) { model.showsTrash = false }
-            Spacer()
+            let projects = model.library.entries.filter { $0.trashed == nil }
+            PlaceButton(title: Text("All"), count: projects.count, isOn: !model.showsTrash && model.tagFilter == nil) {
+                model.showsTrash = false
+                model.tagFilter = nil
+            }
+            if !model.showsTrash {
+                tagBar(projects)
+            }
+            Spacer(minLength: 0)
             if model.showsTrash {
                 Text("Projects are deleted after 7 days in the Trash.")
                     .font(.callout)
@@ -122,10 +138,31 @@ struct ProjectsView: View {
                 Button("Empty Trash") { model.listQuestion = .emptyTrash(entries) }
                     .disabled(entries.isEmpty)
             }
-            PlaceButton(title: "Trash", systemImage: "trash", isOn: model.showsTrash) { model.showsTrash = true }
+            PlaceButton(title: Text("Trash"), systemImage: "trash", isOn: model.showsTrash) {
+                model.showsTrash = true
+                model.tagFilter = nil
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    private func tagBar(_ projects: [ProjectEntry]) -> some View {
+        ScrollViewReader { scroll in
+            ScrollView(.horizontal) {
+                HStack(spacing: 4) {
+                    ForEach(model.library.tags) { tag in
+                        let count = projects.count { $0.info?.tagIDs.contains(tag.id) == true }
+                        let isOn = model.tagFilter == tag.id
+                        PlaceButton(title: Text(verbatim: CoreMessages.name(of: tag)), color: tag.color.color, count: count == 0 ? nil : count, isOn: isOn) {
+                            model.tagFilter = isOn ? nil : tag.id
+                        }
+                    }
+                }
+            }
+            // The tag the projects were chosen by must be seen, also after one of them was open.
+            .onAppear { if let tag = model.tagFilter { scroll.scrollTo(tag) } }
+        }
     }
 
     @ViewBuilder private var list: some View {
@@ -145,6 +182,8 @@ struct ProjectsView: View {
                 .onDeleteCommand {
                     if !model.showsTrash { moveToTrash(selected(in: results)) }
                 }
+        } else if !entries.isEmpty, model.projectSearch.allSatisfy(\.isWhitespace) {
+            ContentUnavailableView("No Projects with This Tag", systemImage: "tag")
         } else if !entries.isEmpty {
             ContentUnavailableView.search(text: model.projectSearch)
         } else if model.showsTrash {
@@ -172,8 +211,14 @@ struct ProjectsView: View {
                     model.listQuestion = .rename(entry)
                 }
                 .disabled(entry.info == nil)
-                Divider()
             }
+            Menu("Tags") {
+                TagMenu(projects: entries.compactMap(\.info)) { tag, isOn in
+                    let ids = entries.filter { $0.info != nil }.map(\.id)
+                    model.changeList { try await $0.setTag(tag, isOn: isOn, of: ids) }
+                }
+            }
+            Divider()
             Button("Move to Trash") { moveToTrash(entries) }
         }
     }
@@ -224,8 +269,9 @@ struct ProjectsView: View {
 
 /// Chooses which projects the list shows.
 private struct PlaceButton: View {
-    let title: LocalizedStringKey
+    let title: Text
     var systemImage: String?
+    var color: Color?
     /// How many there are; nil if that isn't shown.
     var count: Int?
     let isOn: Bool
@@ -235,7 +281,8 @@ private struct PlaceButton: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if let systemImage { Image(systemName: systemImage) }
-                Text(title)
+                if let color { TagDot(color: color) }
+                title.lineLimit(1)
                 if let count {
                     Text(verbatim: "\(count)")
                         .monospacedDigit()
@@ -278,6 +325,7 @@ private struct ProjectRow: View {
                 .lineLimit(1)
             }
             Spacer()
+            TagList(tags: model.library.tags(of: project.info))
             Group {
                 if let days = project.daysLeft(now: model.library.lastRefresh) {
                     Text("\(days) days left")

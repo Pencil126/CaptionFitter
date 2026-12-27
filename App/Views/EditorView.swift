@@ -41,6 +41,13 @@ struct EditorView: View {
                 .help("Go back to the list. Your work is saved.")
             }
             ToolbarItemGroup(placement: .primaryAction) {
+                Menu {
+                    TagMenu(projects: [model.info]) { model.setTag($0, isOn: $1) }
+                } label: {
+                    Label("Tags", systemImage: "tag")
+                }
+                .help("Choose tags for this project")
+
                 Button {
                     showStyle.toggle()
                 } label: {

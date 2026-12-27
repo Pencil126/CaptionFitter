@@ -17,6 +17,10 @@ struct ContentView: View {
                 ProjectsView()
             }
         }
+        .sheet(isPresented: $model.showTags) {
+            TagEditor()
+                .environment(model)
+        }
         .onDrop(of: [.fileURL], isTargeted: nil, perform: open)
         .confirmationDialog(questionTitle, isPresented: Binding(
             get: { model.question != nil },

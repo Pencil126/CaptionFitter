@@ -71,6 +71,9 @@ final class AppModel {
     var showsTrash = false
     /// What is typed in the search field of the list.
     var projectSearch = ""
+    /// The tag that the projects in the list must have; nil if all are shown.
+    var tagFilter: ProjectTag.ID?
+    var showTags = false
     /// The field being edited, if it only takes over what is typed when the user leaves it.
     @ObservationIgnored private var unfinishedField: (id: UUID, finish: () -> Void)?
     /// The window's. Menu commands have no other way to get it.
@@ -210,7 +213,7 @@ final class AppModel {
     var canOpen: Bool { library.obstacle == nil && !isWorking && !isAsking }
 
     /// Whether something in front of the window waits for an answer.
-    private var isAsking: Bool { showExport || showTranslation || question != nil || listQuestion != nil }
+    private var isAsking: Bool { showExport || showTranslation || showTags || question != nil || listQuestion != nil }
 
     /// Starts a project, which is only kept if something is done in it.
     func newProject(with file: OpenedMedia? = nil) {
@@ -284,6 +287,9 @@ final class AppModel {
         showTranslation = false
         showsTrash = false
         projectSearch = ""
+        // Projects that are opened one after the other are often chosen by a tag, but a new one has none.
+        if isNew { tagFilter = nil }
+        showTags = false
         errorMessage = nil
         saveError = nil
         unfinishedSave = nil
@@ -432,10 +438,21 @@ final class AppModel {
     func finishEditing() -> Bool {
         Self.leaveField(in: AppDelegate.window)
         rememberPosition()
-        while !saveNow() {
+        return Self.isDone(trying: { saveNow() }, title: String(localized: "The project couldn't be saved.")) { saveError }
+    }
+
+    /// Like `finishEditing`, for the tags.
+    func finishTags() -> Bool {
+        Self.leaveField(in: AppDelegate.window?.attachedSheet)
+        return Self.isDone(trying: { library.saveTags() }, title: String(localized: "The tags couldn't be saved.")) { library.tagProblem }
+    }
+
+    /// Tries to save. If that can't be done, the user decides whether to go on anyway.
+    private static func isDone(trying save: () -> Bool, title: String, problem: () -> String?) -> Bool {
+        while !save() {
             let alert = NSAlert()
-            alert.messageText = String(localized: "The project couldn't be saved.")
-            alert.informativeText = saveError ?? ""
+            alert.messageText = title
+            alert.informativeText = problem() ?? ""
             alert.addButton(withTitle: String(localized: "Try Again"))
             alert.addButton(withTitle: String(localized: "Cancel"))
             alert.addButton(withTitle: String(localized: "Discard Changes")).hasDestructiveAction = true
@@ -461,6 +478,20 @@ final class AppModel {
     /// Keeps where the playhead is. If there is no video now, the old place stays.
     private func rememberPosition() {
         if access != nil { info.position = currentTime }
+    }
+
+    // MARK: - Tags
+
+    /// Adds a tag to the open project, or removes it.
+    func setTag(_ tag: ProjectTag.ID, isOn: Bool) {
+        info.setTag(tag, isOn: isOn)
+    }
+
+    func editTags() {
+        // The list has to know which tags the open project has.
+        saveNow()
+        library.saveTags()
+        showTags = true
     }
 
     // MARK: - Settings of new projects
@@ -564,6 +595,7 @@ final class AppModel {
         // The new projects should be seen.
         showsTrash = false
         projectSearch = ""
+        tagFilter = nil
         Task {
             do {
                 for file in files {
@@ -1120,7 +1152,10 @@ final class AppModel {
             }
         }
         guard let videoURL, let mediaURL else {
-            if let subtitleURL { NSWorkspace.shared.activateFileViewerSelecting([subtitleURL]) }
+            if let subtitleURL {
+                info.addExportedTag(from: library.tags)
+                NSWorkspace.shared.activateFileViewerSelecting([subtitleURL])
+            }
             return
         }
 
@@ -1148,6 +1183,8 @@ final class AppModel {
                         self.workProgress = fraction
                     }
                 }
+                // The project can't have been left in the meantime.
+                info.addExportedTag(from: library.tags)
                 NSWorkspace.shared.activateFileViewerSelecting([videoURL])
             } catch is CancellationError {
                 // Cancelled by the user; the partial file has been removed.
