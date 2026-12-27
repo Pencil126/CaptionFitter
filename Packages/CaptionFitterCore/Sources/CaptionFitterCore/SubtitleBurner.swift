@@ -37,6 +37,10 @@ public struct RGBAColor: Equatable, Codable, Sendable {
 public struct SubtitleStyle: Equatable, Codable, Sendable {
     public enum Shadow: String, Codable, CaseIterable, Sendable {
         case none, soft, strong
+
+        public init(from decoder: Decoder) throws {
+            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .none
+        }
     }
 
     public var fontName: String
@@ -166,6 +170,10 @@ public struct SecondarySubtitleStyle: Equatable, Codable, Sendable {
     /// Which side of the main subtitle it goes on.
     public enum Placement: String, Codable, CaseIterable, Sendable {
         case below, above
+
+        public init(from decoder: Decoder) throws {
+            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .below
+        }
     }
 
     public var placement: Placement

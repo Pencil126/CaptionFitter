@@ -4,11 +4,7 @@ import CaptionFitterCore
 import Observation
 import UniformTypeIdentifiers
 
-enum ScriptSource: String, CaseIterable, Identifiable {
-    case paste, transcribe, lyrics
-
-    var id: String { rawValue }
-
+extension ScriptSource {
     var title: LocalizedStringResource {
         switch self {
         case .paste: return LocalizedStringResource("Paste", comment: "Transcript source: paste a transcript")

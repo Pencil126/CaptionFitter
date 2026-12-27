@@ -1,6 +1,6 @@
 import Foundation
 
-public struct LyricsSearchResult: Identifiable, Equatable, Decodable, Sendable {
+public struct LyricsSearchResult: Identifiable, Equatable, Codable, Sendable {
     public var id: Int
     public var trackName: String
     public var artistName: String

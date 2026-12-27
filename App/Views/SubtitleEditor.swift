@@ -119,7 +119,7 @@ struct SubtitleEditor: View {
 
             if !model.document.lines.isEmpty {
                 let lines = model.document.lines
-                let doubtful = lines.filter { $0.confidence != .good && $0.confidence != .manual }.count
+                let doubtful = lines.count(where: \.confidence.needsReview)
                 Group {
                     if doubtful > 0 {
                         Text("\(lines.count) lines, \(doubtful) to review")
