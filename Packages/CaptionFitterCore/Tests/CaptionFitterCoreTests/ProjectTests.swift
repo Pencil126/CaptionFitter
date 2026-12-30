@@ -556,6 +556,23 @@ private func equalProperties(_ a: Any, _ b: Any) -> [String] {
         }
     }
 
+    /// A newer version that has only renamed the project leaves the content in the older format.
+    @Test(arguments: ["project.json", "content.json"])
+    func savingChangesNothingIfOneFileIsNewer(newer: String) async throws {
+        let store = try ProjectStore(folder: folder)
+        let id = try await add(to: store)
+        try replace("\(id)/\(newer)", with: #"{"formatVersion": 2, "value": {"title": "?"}}"#)
+        let files = ["\(id)/project.json", "\(id)/content.json"]
+        let before = try files.map { try contents(of: $0) }
+
+        var content = sampleContent
+        content.pastedScript = "Something else"
+        await #expect(throws: ProjectStore.StoreError.newerVersion) {
+            try await store.save(id, content: content, info: sampleInfo)
+        }
+        #expect(try files.map { try contents(of: $0) } == before)
+    }
+
     @Test(arguments: [true, false])
     func damagedInfoIsWorkedOutAgain(missing: Bool) async throws {
         let store = try ProjectStore(folder: folder)

@@ -121,11 +121,15 @@ public actor ProjectStore {
             try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
         }
         do {
+            let infoFile = project.appendingPathComponent(FileName.info)
             // The content goes first: the info can be worked out from it, but not the other way round.
             if let content {
+                // If the info is the only file of a newer version, writing it would fail too
+                // late: the content would have been replaced by then.
+                do { _ = try read(ProjectInfo.self, from: infoFile) } catch StoreError.damaged {}
                 try write(content, to: project.appendingPathComponent(FileName.content))
             }
-            try write(info, to: project.appendingPathComponent(FileName.info))
+            try write(info, to: infoFile)
         } catch {
             if !isThere { try? FileManager.default.removeItem(at: project) }
             throw error
