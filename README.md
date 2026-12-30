@@ -14,6 +14,7 @@ A macOS app that aligns a transcript to the voice in a video and turns it into s
 
 ## Features
 
+- **Projects**: work in progress is saved automatically, so you can continue at any time; tag projects to keep track of them, and move the ones you no longer need to the Trash, where they are deleted after 7 days
 - **Transcript sources**: paste a transcript, transcribe automatically (the model listens when you have no transcript), or search for lyrics (LRCLIB)
 - **Selectable language** to improve recognition accuracy
 - **Preview and subtitle editor**: edit text, adjust timing, split and merge lines, shift everything at once, with undo support
@@ -26,11 +27,16 @@ A macOS app that aligns a transcript to the voice in a video and turns it into s
 
 | Key | Action |
 |---|---|
+| ⌘N | New project |
+| ⌘O | Open a video or audio file |
+| ⌘S | Save (projects are also saved automatically) |
 | Space | Play / pause |
 | ⇧← / ⇧→ | Skip backward / forward (5 seconds by default; adjustable from 1 to 15 seconds in Settings) |
 | ← / → | Previous frame / next frame |
 | ⌘E | Export |
 | ⌘, | Settings |
+
+In the list of projects, Return opens the selected project and ⌫ moves the selected ones to the Trash.
 
 While you are typing subtitle text, the arrow keys move the cursor and select text instead of moving the playhead.
 
@@ -49,10 +55,10 @@ xcodebuild -project CaptionFitter.xcodeproj -scheme CaptionFitter -configuration
 
 Before first use, open Settings (⌘,) and download a speech model.
 
-## Project structure
+## Code structure
 
 - `App/`: the SwiftUI interface
-- `Packages/CaptionFitterCore/`: the core logic (alignment, transcript line breaking, lyrics search, translation, model management, SRT, burn-in export). Its only third-party dependency is [WhisperKit](https://github.com/argmaxinc/WhisperKit)
+- `Packages/CaptionFitterCore/`: the core logic (alignment, transcript line breaking, lyrics search, translation, saving projects, model management, SRT, burn-in export). Its only third-party dependency is [WhisperKit](https://github.com/argmaxinc/WhisperKit)
 
 ## Testing
 
@@ -65,6 +71,17 @@ The core package includes a command-line tool for testing without opening the ap
 ```bash
 cd Packages/CaptionFitterCore && swift run captionfitter-cli
 ```
+
+## Projects
+
+The app opens with your list of projects. Drag a video or audio file into the window to create one. The transcript, settings, subtitles, translation and subtitle style are saved automatically. Click Projects at the top left to go back to the list, and double-click a project to continue with it.
+
+- **Tags**: Aligning, Reviewing, Translating, Ready to Export and Exported are built in. You can rename, recolor, delete and add tags, and filter the list by them. Exported is added automatically after a successful export; all other tags are up to you.
+- **Video file**: by default, a project only remembers where its video is, and usually still finds it after it was moved or renamed. Without it you can still edit the subtitles and export an SRT file, or click Locate File… to choose it again. With Keep a Copy of the Video turned on, the project plays and exports even without the original.
+- **Deleting**: projects go to a Trash inside the app first, and can be put back for 7 days. Original videos are never deleted.
+- **Used space**: the list shows the size of each project. Projects without a copy of their video are small, so deleting them frees little space. A copy on the same disk as the original shares its space, so deleting that project frees little as long as the original is there.
+
+Projects are stored only on this Mac.
 
 ## Secondary subtitles and translation
 
@@ -97,7 +114,7 @@ First subtitle line
 Second subtitle line
 ```
 
-With both main and secondary subtitles, each subtitle has two rows of text. The app doesn't save subtitles, so such a file is a way to keep a translation: after aligning the same transcript again, paste its contents under Paste a Translation.
+With both main and secondary subtitles, each subtitle has two rows of text. Such a file can also take a translation to another project: after aligning the same transcript there, paste its contents under Paste a Translation.
 
 ### Video with burned-in subtitles
 

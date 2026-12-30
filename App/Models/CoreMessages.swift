@@ -52,6 +52,18 @@ enum CoreMessages {
             case .tooLong: return String(localized: "The subtitle lines are too long for the model on this Mac. Choose Paste a Translation instead.")
             case .failed(let reason): return String(localized: "Can't translate the subtitles: \(reason)")
             }
+        case let error as MediaCopy.CopyError:
+            switch error {
+            case .originalChanged: return String(localized: "The file changed while it was being copied. Try again.")
+            }
+        case let error as ProjectStore.StoreError:
+            switch error {
+            case .inUse: return String(localized: "Another copy of CaptionFitter is using your projects. Quit it, then try again.")
+            case .missing: return String(localized: "The project is no longer there.")
+            case .damaged: return String(localized: "The project is damaged.")
+            case .newerVersion: return String(localized: "The project was saved by a newer version of CaptionFitter. Update the app to open it.")
+            case .unreadable(let reason): return String(localized: "The project can't be read: \(reason)")
+            }
         default:
             return error.localizedDescription
         }
@@ -70,6 +82,28 @@ enum CoreMessages {
             return String(localized: "macOS is still preparing the Apple Intelligence model. Try again later, or choose Paste a Translation.")
         case .unsupportedLanguage(let language):
             return String(localized: "Apple Intelligence doesn't support \(languageName(language)). Choose Paste a Translation instead.")
+        }
+    }
+
+    /// What a project is called in the list and in the window's title.
+    static func name(of info: ProjectInfo?) -> String {
+        let untitled = String(localized: "Untitled Project")
+        return info?.name(untitled: untitled) ?? untitled
+    }
+
+    static func name(of tag: ProjectTag) -> String {
+        tag.name ?? defaultName(of: tag)
+    }
+
+    /// What a tag is called as long as the user hasn't renamed it.
+    static func defaultName(of tag: ProjectTag) -> String {
+        switch ProjectTag.BuiltIn(rawValue: tag.id) {
+        case .aligning: String(localized: "Aligning", comment: "Tag for a project")
+        case .reviewing: String(localized: "Reviewing", comment: "Tag for a project")
+        case .translating: String(localized: "Translating", comment: "Tag for a project")
+        case .readyToExport: String(localized: "Ready to Export", comment: "Tag for a project")
+        case .exported: String(localized: "Exported", comment: "Tag for a project")
+        case nil: String(localized: "New Tag", comment: "Name of a tag that was just added")
         }
     }
 

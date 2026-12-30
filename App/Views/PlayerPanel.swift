@@ -38,17 +38,31 @@ struct PlayerPanel: View {
         }
     }
 
-    /// Shown before any media is chosen. The colours are fixed rather than semantic because
+    /// Shown while there is nothing to play. The colours are fixed rather than semantic because
     /// the preview stays navy in both light and dark mode.
-    private var emptyState: some View {
+    @ViewBuilder private var emptyState: some View {
+        if model.isMediaMissing {
+            message(
+                "Missing File", systemImage: "questionmark.folder",
+                details: "The file was moved or deleted, or its disk isn't connected. You can still edit the subtitles and export an SRT file."
+            )
+        } else if model.media == nil {
+            message(
+                "No Video or Audio Selected", systemImage: "waveform",
+                details: "Drag a file into the window, or press ⌘O to open one"
+            )
+        }
+    }
+
+    private func message(_ title: LocalizedStringKey, systemImage: String, details: LocalizedStringKey) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: "waveform")
+            Image(systemName: systemImage)
                 .font(.system(size: 44, weight: .medium))
                 .foregroundStyle(Color.brandAmber)
-            Text("No Video or Audio Selected")
+            Text(title)
                 .font(.title3.weight(.medium))
                 .foregroundStyle(.white)
-            Text("Drag a file into the window, or press ⌘O to open one")
+            Text(details)
                 .font(.callout)
                 .foregroundStyle(.white.opacity(0.6))
         }
@@ -141,6 +155,7 @@ final class PlayerSurfaceView: NSView {
     private let subtitleHost = CALayer()
     private var subtitle = PreviewSubtitle()
     private var renderedKey = ""
+    private var videoRectObservation: NSKeyValueObservation?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -149,6 +164,10 @@ final class PlayerSurfaceView: NSView {
         playerLayer.videoGravity = .resizeAspect
         layer?.addSublayer(playerLayer)
         layer?.addSublayer(subtitleHost)
+        // The size of the picture is only known some time after a file was opened.
+        videoRectObservation = playerLayer.observe(\.videoRect) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.render() }
+        }
     }
 
     @available(*, unavailable)

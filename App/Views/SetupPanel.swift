@@ -82,24 +82,37 @@ struct SetupPanel: View {
     // MARK: Sections
 
     @ViewBuilder private var mediaSection: some View {
-        if let url = model.mediaURL {
+        if let media = model.media {
             HStack(spacing: 10) {
-                Image(systemName: model.hasVideo ? "film" : "waveform")
+                Image(systemName: model.isMediaMissing ? "questionmark.folder" : media.hasVideo ? "film" : "waveform")
                     .font(.title2)
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(url.lastPathComponent)
+                    Text(media.file.name)
                         .lineLimit(2)
                         .truncationMode(.middle)
-                    if model.mediaDuration > 0 {
-                        Text("Length \(TimeText.duration(model.mediaDuration))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    Group {
+                        if model.isLocatingMedia {
+                            Text("Looking for the file…")
+                        } else if model.isMediaMissing {
+                            Text("Missing File")
+                        } else if let duration = media.duration {
+                            Text("Length \(TimeText.duration(duration))")
+                        }
                     }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Change…") { model.chooseMedia() }
+                Button(model.isMediaMissing ? LocalizedStringKey("Locate File…") : "Change…") { model.chooseReplacement() }
                     .disabled(model.isWorking)
+            }
+            copyToggle(media)
+            if model.hasMediaChanged {
+                Label("This isn't the same file as before. Check that the subtitles still fit.", systemImage: "exclamationmark.triangle.fill")
+                    .symbolRenderingMode(.multicolor)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         } else {
             Button {
@@ -120,6 +133,31 @@ struct SetupPanel: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    private func copyToggle(_ media: ProjectMedia) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(media.hasVideo ? LocalizedStringKey("Keep a Copy of the Video") : "Keep a Copy of the Audio File", isOn: Binding(
+                get: { model.keepsCopy },
+                set: { model.setKeepsCopy($0) }
+            ))
+            .brandTint()
+            .disabled(model.mediaURL == nil || model.isWorking || model.isCheckingCopy)
+            .help("With a copy, the project still works when the original is moved, deleted or on a disk that isn't connected.")
+            if model.keepsCopy, model.mediaURL != nil {
+                Group {
+                    if model.isOriginalMissing {
+                        Text("The original can't be found. The project uses its copy.")
+                    } else if let usage = model.library.entries.first(where: { $0.id == model.projectID })?.usage, usage.total > 0 {
+                        let size = usage.total.formatted(.byteCount(style: .file))
+                        if usage.shared > 0 { Text("\(size), sharing space with the original") } else { Text(verbatim: size) }
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -252,6 +290,8 @@ struct ScriptEditor: View {
 /// Search the open lyrics database and pick a version.
 struct LyricsSearchSection: View {
     @Environment(AppModel.self) private var model
+    /// Once there were lyrics, the box for them stays, also when a search finds nothing or the user empties it.
+    @State private var showsLyrics = false
 
     var body: some View {
         @Bindable var model = model
@@ -269,6 +309,9 @@ struct LyricsSearchSection: View {
             }
         }
         .textFieldStyle(.roundedBorder)
+        .onChange(of: !model.searchResults.isEmpty || !model.lyricsText.isEmpty, initial: true) { _, hasLyrics in
+            if hasLyrics { showsLyrics = true }
+        }
 
         HStack {
             Button("Search") { model.searchLyrics() }
@@ -299,7 +342,9 @@ struct LyricsSearchSection: View {
             .frame(maxHeight: 170)
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary) }
+        }
 
+        if showsLyrics {
             ScriptEditor(text: $model.lyricsText, placeholder: "Choose a version above and its lyrics appear here")
                 .frame(minHeight: 160)
             Text("You can edit them before aligning. Write out a repeated section as many times as it's sung.")

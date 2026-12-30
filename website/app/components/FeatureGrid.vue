@@ -5,9 +5,11 @@ const features = [
   { key: "sources", icon: "transcript" },
   { key: "editor", icon: "edit" },
   { key: "review", icon: "search" },
+  { key: "translation", icon: "language" },
   { key: "style", icon: "palette" },
   { key: "export", icon: "export" },
   { key: "models", icon: "chip" },
+  { key: "projects", icon: "folder" },
 ] as const;
 </script>
 

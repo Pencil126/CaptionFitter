@@ -55,7 +55,7 @@ struct SubtitleEditor: View {
                 } label: {
                     Label("Add", systemImage: "plus")
                 }
-                .disabled(model.mediaURL == nil)
+                .disabled(model.media == nil && model.document.lines.isEmpty)
                 .help("Add a subtitle line")
 
                 Button {
@@ -119,7 +119,7 @@ struct SubtitleEditor: View {
 
             if !model.document.lines.isEmpty {
                 let lines = model.document.lines
-                let doubtful = lines.filter { $0.confidence != .good && $0.confidence != .manual }.count
+                let doubtful = lines.count(where: \.confidence.needsReview)
                 Group {
                     if doubtful > 0 {
                         Text("\(lines.count) lines, \(doubtful) to review")
@@ -298,13 +298,14 @@ private struct UnscriptedRegionRow: View {
                 } label: {
                     Label("Play", systemImage: "play.circle")
                 }
+                .disabled(model.mediaURL == nil)
                 .help("Jump to this passage and play it")
                 Button {
                     model.fillRegion(region, using: models, undoManager: undoManager)
                 } label: {
                     Label("Recognize", systemImage: "wand.and.stars")
                 }
-                .disabled(model.isWorking)
+                .disabled(model.mediaURL == nil || model.isWorking)
                 .help("Recognize the speech in this passage and add it as subtitles. The result may contain mistakes, so check it.")
                 Button {
                     model.dismissRegion(region.id)
@@ -383,7 +384,7 @@ private struct SubtitleRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 TextField("Subtitle text", text: Binding(
-                    get: { line.text },
+                    get: { current.text },
                     set: { newValue in
                         model.edit("Edit Text", undoManager: undoManager, coalesceKey: "text-\(line.id)") {
                             $0.setText(newValue, for: line.id)
@@ -393,7 +394,7 @@ private struct SubtitleRow: View {
                 .focused($focusedText, equals: .main)
                 if model.showsSecondary {
                     TextField("Secondary subtitle text", text: Binding(
-                        get: { line.secondaryText },
+                        get: { current.secondaryText },
                         set: { newValue in
                             model.edit("Edit Secondary Subtitles", undoManager: undoManager, coalesceKey: "secondary-\(line.id)") {
                                 $0.setSecondaryText(newValue, for: line.id)
@@ -437,6 +438,12 @@ private struct SubtitleRow: View {
         .onHover { hovering = $0 }
     }
 
+    /// The line as it is now. A text field that is left reads its text once more, and `line`
+    /// may be from before the last change; that would then be undone.
+    private var current: SubtitleLine {
+        model.document.index(of: line.id).map { model.document.lines[$0] } ?? line
+    }
+
     /// Colour and explanation for lines that deserve a look; nil for lines that are fine.
     private var status: (color: Color, label: LocalizedStringKey)? {
         switch line.confidence {
@@ -456,44 +463,79 @@ private struct LineInspector: View {
 
     var body: some View {
         HStack(spacing: 18) {
-            timeControls(
-                title: "Start", value: line.start,
-                set: { value in model.edit("Change Start Time", undoManager: undoManager) { $0.setStart(value, for: line.id) } }
+            TimeControls(
+                title: "Start", line: line.id, value: line.start,
+                set: { value, id in model.edit("Change Start Time", undoManager: undoManager) { $0.setStart(value, for: id) } },
+                nudge: { delta in model.edit("Change Start Time", undoManager: undoManager) { $0.nudgeStart(by: delta, for: line.id) } }
             )
-            timeControls(
-                title: "End", value: line.end,
-                set: { value in model.edit("Change End Time", undoManager: undoManager) { $0.setEnd(value, for: line.id) } }
+            TimeControls(
+                title: "End", line: line.id, value: line.end,
+                set: { value, id in model.edit("Change End Time", undoManager: undoManager) { $0.setEnd(value, for: id) } },
+                nudge: { delta in model.edit("Change End Time", undoManager: undoManager) { $0.nudgeEnd(by: delta, for: line.id) } }
             )
             Spacer()
             Button {
+                model.finishTyping()
+                guard let line = model.selectedLine else { return }
                 model.seek(to: line.start)
                 if !model.isPlaying { model.togglePlayback() }
             } label: {
                 Label("Play This Line", systemImage: "play.circle")
             }
+            .disabled(model.mediaURL == nil)
         }
         .buttonStyle(.borderless)
     }
+}
 
-    private func timeControls(title: LocalizedStringKey, value: Double, set: @escaping (Double) -> Void) -> some View {
+/// The start or the end of a line: a field to type in, and buttons.
+private struct TimeControls: View {
+    @Environment(AppModel.self) private var model
+    let title: LocalizedStringKey
+    let line: SubtitleLine.ID
+    let value: Double
+    let set: (Double, SubtitleLine.ID) -> Void
+    let nudge: (Double) -> Void
+    /// Goes up when what is typed in the field no longer counts.
+    @State private var resets = 0
+
+    var body: some View {
         HStack(spacing: 6) {
             Text(title).foregroundStyle(.secondary)
-            TimeField(value: value, onCommit: set)
-            Button { set(value - 0.1) } label: { Image(systemName: "minus") }
+            TimeField(line: line, value: value, resets: resets, onCommit: set)
+            Button { step(by: -0.1) } label: { Image(systemName: "minus") }
                 .help("0.1 second earlier")
-            Button { set(value + 0.1) } label: { Image(systemName: "plus") }
+            Button { step(by: 0.1) } label: { Image(systemName: "plus") }
                 .help("0.1 second later")
-            Button { set(model.currentTime) } label: { Image(systemName: "scope") }
-                .help("Set to the playhead position")
+            Button {
+                set(model.currentTime, line)
+                resets += 1
+            } label: {
+                Image(systemName: "scope")
+            }
+            .disabled(model.mediaURL == nil)
+            .help("Set to the playhead position")
         }
+    }
+
+    private func step(by delta: Double) {
+        // Clicking the buttons leaves the focus in the field, so they count from what is typed there.
+        model.finishTyping()
+        nudge(delta)
     }
 }
 
 /// A text field for a time such as `1:23.45`; commits on Return or when focus leaves.
 private struct TimeField: View {
+    @Environment(AppModel.self) private var model
+    let line: SubtitleLine.ID
     let value: Double
-    let onCommit: (Double) -> Void
+    let resets: Int
+    let onCommit: (Double, SubtitleLine.ID) -> Void
+    @State private var id = UUID()
     @State private var text = ""
+    /// The text before the user changed it. It is rounded, so without a change it must not become the time.
+    @State private var original = ""
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -502,18 +544,55 @@ private struct TimeField: View {
             .monospacedDigit()
             .frame(width: 84)
             .focused($focused)
-            .onAppear { text = TimeText.string(value) }
-            .onChange(of: value) { _, newValue in text = TimeText.string(newValue) }
-            .onSubmit(commit)
-            .onChange(of: focused) { _, isFocused in
-                if !isFocused { commit() }
+            .onAppear { show(value) }
+            // Selecting or adding a line can leave the focus here. What was typed is still meant for the earlier one.
+            .onChange(of: line) { earlier, _ in
+                commit(to: earlier)
+                if focused { announce() }
             }
+            .onChange(of: value) { _, newValue in show(newValue) }
+            .onChange(of: resets) { show(value) }
+            .onSubmit { commit(to: line) }
+            .onChange(of: focused) { _, isFocused in
+                if isFocused { announce() } else { finish() }
+            }
+            .onDisappear(perform: finish)
     }
 
-    private func commit() {
-        if let parsed = TimeText.parse(text), abs(parsed - value) > 0.0005 {
-            onCommit(parsed)
+    /// The project can also be saved while the user is still typing here.
+    private func announce() {
+        model.startTyping(in: id) { commit(to: line) }
+    }
+
+    private func finish() {
+        commit(to: line)
+        model.stopTyping(in: id)
+    }
+
+    private func show(_ time: Double) {
+        original = TimeText.string(time)
+        reset()
+    }
+
+    private func commit(to line: SubtitleLine.ID) {
+        if text != original, let parsed = TimeText.parse(text), TimeText.string(parsed) != original { onCommit(parsed, line) }
+        // If that changed the time, the new one is shown as soon as it arrives here.
+        reset()
+    }
+
+    private func reset() {
+        guard text != original else { return }
+        text = original
+        guard focused else { return }
+        // Once the field shows it. Return makes the field select its old text again, so this can't be done right away.
+        Task {
+            // By then the user may have clicked into another text.
+            guard focused, let editor = AppDelegate.window?.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+            // What is typed next replaces the time, as it does when the field gets the focus.
+            editor.selectAll(nil)
+            // The field undoes typing by itself. Now that would bring back what was typed for something
+            // else, perhaps for another line.
+            if let undoManager = editor.undoManager, undoManager !== model.undoManager { undoManager.removeAllActions() }
         }
-        text = TimeText.string(value)
     }
 }

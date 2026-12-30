@@ -5,6 +5,7 @@ import Foundation
 /// that went wrong can be compared with one that went right. Nothing leaves this Mac.
 enum AlignmentLog {
     struct Run {
+        var projectID: UUID?
         /// 1 for the first alignment since the app was opened.
         var ordinal: Int
         /// Whether the speech model had to be loaded for this run.
@@ -26,6 +27,15 @@ enum AlignmentLog {
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library")
         return library.appendingPathComponent("Logs/CaptionFitter", isDirectory: true)
+    }
+
+    /// Deletes the records of projects that were deleted, because they contain the transcript.
+    static func delete(of projects: [UUID]) {
+        guard !projects.isEmpty,
+              let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
+        for file in files where projects.contains(where: { file.lastPathComponent.hasSuffix("-\($0.uuidString).txt") }) {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     static func write(_ run: Run) {
@@ -66,7 +76,9 @@ enum AlignmentLog {
         let manager = FileManager.default
         do {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-            try text.write(to: folder.appendingPathComponent("align-\(stamp.string(from: Date())).txt"), atomically: true, encoding: .utf8)
+            // The time comes first, because the names decide which runs are the oldest.
+            let name = ["align", stamp.string(from: Date()), run.projectID?.uuidString].compactMap(\.self).joined(separator: "-")
+            try text.write(to: folder.appendingPathComponent("\(name).txt"), atomically: true, encoding: .utf8)
             // Keep only the most recent runs.
             let files = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { $0.lastPathComponent.hasPrefix("align-") }

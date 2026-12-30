@@ -17,6 +17,7 @@ const props = defineProps<{
     | "palette"
     | "export"
     | "chip"
+    | "folder"
     | "language"
     | "search"
     | "chevron-down";
@@ -73,6 +74,7 @@ const paths: Record<typeof props.name, string[]> = {
     "M17 10h4",
     "M17 14h4",
   ],
+  folder: ["M3 6h6l2 2.5h10V19H3z"],
   language: [
     "M4 5h8",
     "M8 3v2",

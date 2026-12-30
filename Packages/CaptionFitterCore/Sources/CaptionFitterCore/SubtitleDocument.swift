@@ -12,6 +12,14 @@ public enum LineConfidence: String, Codable, Sendable {
     case manual
     /// The line is not from the script: it was transcribed from speech the script does not cover.
     case transcribed
+
+    /// Whether the user should have a look at the line.
+    public var needsReview: Bool { self != .good && self != .manual }
+
+    /// A state that only a newer version knows becomes one that asks the user to look.
+    public init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .partial
+    }
 }
 
 public struct SubtitleLine: Identifiable, Equatable, Codable, Sendable {
@@ -31,6 +39,16 @@ public struct SubtitleLine: Identifiable, Equatable, Codable, Sendable {
         self.text = text
         self.secondaryText = secondaryText
         self.confidence = confidence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        start = try values.decode(Double.self, forKey: .start)
+        end = try values.decode(Double.self, forKey: .end)
+        text = try values.decode(String.self, forKey: .text)
+        secondaryText = try values.decodeIfPresent(String.self, forKey: .secondaryText) ?? ""
+        confidence = try values.decodeIfPresent(LineConfidence.self, forKey: .confidence) ?? .partial
     }
 
     public var duration: Double { max(0, end - start) }
@@ -76,6 +94,13 @@ public struct SubtitleDocument: Equatable, Codable, Sendable {
 
     public init(lines: [SubtitleLine] = []) {
         self.lines = lines
+    }
+
+    public init(from decoder: Decoder) throws {
+        lines = try decoder.container(keyedBy: CodingKeys.self).decode([SubtitleLine].self, forKey: .lines)
+        // Lines are found by their id, so each needs one of its own.
+        var seen: Set<SubtitleLine.ID> = []
+        for i in lines.indices where !seen.insert(lines[i].id).inserted { lines[i].id = UUID() }
     }
 
     public func index(of id: SubtitleLine.ID) -> Int? {

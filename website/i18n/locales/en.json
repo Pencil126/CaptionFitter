@@ -23,7 +23,7 @@
     "title": "How it works",
     "open": {
       "title": "Open a video",
-      "body": "Drop in a video or audio file to get started."
+      "body": "Drop in a video or audio file to get started. Work in progress is saved automatically as a project."
     },
     "transcript": {
       "title": "Set up the transcript",
@@ -48,6 +48,10 @@
       "title": "See what needs review",
       "body": "Lines that may be off are marked so you know what to watch for before you export."
     },
+    "translation": {
+      "title": "Secondary subtitles and translation",
+      "body": "Show a translation of each line together with the main subtitles. Translate on your Mac, or paste a translation from another AI."
+    },
     "style": {
       "title": "Subtitle style",
       "body": "Set the font, size, colors, shadow, position, and more to design how your subtitles look."
@@ -59,6 +63,10 @@
     "models": {
       "title": "On-device speech models",
       "body": "Download the speech model that suits your device and process everything with its own computing power."
+    },
+    "projects": {
+      "title": "Projects you can come back to",
+      "body": "Unfinished edits are saved automatically, and you can use tags to keep track of where each project stands."
     }
   },
   "screenshots": {
@@ -66,7 +74,7 @@
   },
   "privacy": {
     "title": "Your data never leaves your device",
-    "body": "Alignment and export run entirely on your device, and your video and transcript are never uploaded. CaptionFitter only needs an internet connection to download speech models and when you search lyrics."
+    "body": "Alignment and export run entirely on your device, and your video and transcript are never uploaded. Your projects are stored only on your device. CaptionFitter only connects to the internet to download speech models, search lyrics, and check for and download updates."
   },
   "footer": {
     "docs": "Docs",
