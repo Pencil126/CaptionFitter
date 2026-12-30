@@ -19,17 +19,53 @@ public struct SubtitleLine: Identifiable, Equatable, Codable, Sendable {
     public var start: Double
     public var end: Double
     public var text: String
+    /// Shown together with `text`, usually its translation. Empty when there is none.
+    public var secondaryText: String
     public var confidence: LineConfidence
 
-    public init(id: UUID = UUID(), start: Double, end: Double, text: String, confidence: LineConfidence = .manual) {
+    public init(id: UUID = UUID(), start: Double, end: Double, text: String, secondaryText: String = "",
+                confidence: LineConfidence = .manual) {
         self.id = id
         self.start = start
         self.end = end
         self.text = text
+        self.secondaryText = secondaryText
         self.confidence = confidence
     }
 
     public var duration: Double { max(0, end - start) }
+
+    public var hasSecondaryText: Bool {
+        !secondaryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var textKey: String { Self.key(for: text) }
+
+    /// Two lines with the same key say the same thing, whatever their punctuation or spacing.
+    static func key(for text: String) -> String {
+        let characters = SequenceAligner.comparisonCharacters(text)
+        // A line of symbols only, such as "♪", is compared as it is written.
+        return characters.isEmpty ? text.trimmingCharacters(in: .whitespacesAndNewlines) : String(characters)
+    }
+}
+
+/// Which of the two subtitles to export.
+public enum SubtitleTracks: String, CaseIterable, Identifiable, Sendable {
+    case both, main, secondary
+    public var id: String { rawValue }
+}
+
+extension Sequence where Element == SubtitleLine {
+    /// The lines as they look with only `tracks` shown. A secondary subtitle shown alone
+    /// takes the main one's place.
+    public func showing(_ tracks: SubtitleTracks) -> [SubtitleLine] {
+        map { line in
+            var line = line
+            if tracks == .secondary { line.text = line.secondaryText }
+            if tracks != .both { line.secondaryText = "" }
+            return line
+        }
+    }
 }
 
 /// An editable list of subtitle lines. All editing operations keep lines sorted by start time.
@@ -141,14 +177,16 @@ public struct SubtitleDocument: Equatable, Codable, Sendable {
         let cut = min(max(offset ?? characters.count / 2, 1), characters.count - 1)
         let first = String(characters[..<cut]).trimmingCharacters(in: .whitespaces)
         let second = String(characters[cut...]).trimmingCharacters(in: .whitespaces)
+        let secondary = ScriptSegmenter.cut(line.secondaryText, near: Double(cut) / Double(characters.count))
 
         var splitTime = line.start + line.duration * Double(cut) / Double(characters.count)
         if let time, time > line.start + Self.minimumDuration, time < line.end - Self.minimumDuration {
             splitTime = time
         }
         lines[i].text = first
+        lines[i].secondaryText = secondary.0
         lines[i].end = splitTime
-        let newLine = SubtitleLine(start: splitTime, end: line.end, text: second, confidence: line.confidence)
+        let newLine = SubtitleLine(start: splitTime, end: line.end, text: second, secondaryText: secondary.1, confidence: line.confidence)
         lines.insert(newLine, at: i + 1)
         return newLine.id
     }
@@ -157,8 +195,8 @@ public struct SubtitleDocument: Equatable, Codable, Sendable {
     public mutating func mergeWithNext(_ id: SubtitleLine.ID) {
         guard let i = index(of: id), i + 1 < lines.count else { return }
         let next = lines[i + 1]
-        let needsSpace = (lines[i].text.last?.isASCII ?? false) && (next.text.first?.isASCII ?? false)
-        lines[i].text += (needsSpace ? " " : "") + next.text
+        lines[i].text = ScriptSegmenter.join(lines[i].text, next.text)
+        lines[i].secondaryText = ScriptSegmenter.join(lines[i].secondaryText, next.secondaryText)
         lines[i].end = max(lines[i].end, next.end)
         if next.confidence != lines[i].confidence { lines[i].confidence = .manual }
         lines.remove(at: i + 1)
@@ -166,5 +204,59 @@ public struct SubtitleDocument: Equatable, Codable, Sendable {
 
     private mutating func sort() {
         lines.sort { ($0.start, $0.end) < ($1.start, $1.end) }
+    }
+}
+
+// MARK: - Secondary subtitles
+
+extension SubtitleDocument {
+    public var hasSecondaryText: Bool { lines.contains(where: \.hasSecondaryText) }
+
+    public mutating func setSecondaryText(_ text: String, for id: SubtitleLine.ID) {
+        setSecondaryTexts([id: text])
+    }
+
+    /// Sets several lines at once. Lines are named by id, so a translation that took a while
+    /// still lands on the right ones.
+    /// - Parameter earlier: leave lines alone whose texts are no longer what they were here.
+    public mutating func setSecondaryTexts(_ texts: [SubtitleLine.ID: String], unlessEditedSince earlier: SubtitleDocument? = nil) {
+        let before = earlier.map { Dictionary($0.lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
+        for i in lines.indices {
+            guard let text = texts[lines[i].id] else { continue }
+            if let line = before?[lines[i].id], line.text != lines[i].text || line.secondaryText != lines[i].secondaryText { continue }
+            lines[i].secondaryText = text
+        }
+    }
+
+    /// The other lines with the same main text, e.g. the repeats of a chorus.
+    public func linesMatching(_ id: SubtitleLine.ID) -> [SubtitleLine] {
+        guard let i = index(of: id) else { return [] }
+        let key = lines[i].textKey
+        guard !key.isEmpty else { return [] }
+        return lines.filter { $0.id != id && $0.textKey == key }
+    }
+
+    /// Gives every line with the same main text the secondary text of this one.
+    public mutating func copySecondaryTextToMatchingLines(from id: SubtitleLine.ID) {
+        guard let i = index(of: id) else { return }
+        let text = lines[i].secondaryText
+        setSecondaryTexts(Dictionary(uniqueKeysWithValues: linesMatching(id).map { ($0.id, text) }))
+    }
+
+    /// Takes over the secondary text of the lines this document shares with `previous`, so
+    /// aligning again doesn't lose the translation. Lines are paired by their main text, in order.
+    public mutating func carryOverSecondaryText(from previous: SubtitleDocument) {
+        guard previous.hasSecondaryText else { return }
+        let old = previous.lines.map(\.textKey)
+        let new = lines.map(\.textKey)
+        // Lines that moved, or a chorus now written out more often, take the translation of the same words.
+        let known = Dictionary(
+            previous.lines.filter { $0.hasSecondaryText && !$0.textKey.isEmpty }.map { ($0.textKey, $0.secondaryText) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for i in lines.indices { lines[i].secondaryText = known[new[i]] ?? "" }
+        for pair in SequenceAligner.commonElements(old, new) {
+            lines[pair.second].secondaryText = previous.lines[pair.first].secondaryText
+        }
     }
 }

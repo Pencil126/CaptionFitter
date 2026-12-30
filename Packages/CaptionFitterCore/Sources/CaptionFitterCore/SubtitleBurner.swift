@@ -160,6 +160,41 @@ public struct SubtitleStyle: Equatable, Codable, Sendable {
     }
 }
 
+/// Appearance of the secondary subtitle. It is stacked with the main one, and the main
+/// style's `verticalPosition` places the pair, so they never overlap.
+public struct SecondarySubtitleStyle: Equatable, Codable, Sendable {
+    /// Which side of the main subtitle it goes on.
+    public enum Placement: String, Codable, CaseIterable, Sendable {
+        case below, above
+    }
+
+    public var placement: Placement
+    /// nil follows the main subtitle's look, at a smaller size.
+    public var custom: SubtitleStyle?
+
+    /// Size next to the main subtitle while it follows the main style.
+    static let relativeSize = 0.7
+
+    public init(placement: Placement = .below, custom: SubtitleStyle? = nil) {
+        self.placement = placement
+        self.custom = custom
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        placement = try values.decodeIfPresent(Placement.self, forKey: .placement) ?? .below
+        custom = try values.decodeIfPresent(SubtitleStyle.self, forKey: .custom)
+    }
+
+    /// The style the text is drawn in.
+    public func textStyle(main: SubtitleStyle) -> SubtitleStyle {
+        if let custom { return custom }
+        var style = main
+        style.fontScale *= Self.relativeSize
+        return style
+    }
+}
+
 /// The weights a font family comes in.
 public enum FontFaces {
     public struct Face: Equatable, Identifiable, Sendable {
@@ -294,25 +329,31 @@ public enum SubtitleRenderer {
         public var frame: CGRect
     }
 
-    /// - Parameter scale: pixels per point (1 for export, the screen's backing scale for preview).
-    public static func render(text: String, style: SubtitleStyle, videoSize: CGSize, scale: CGFloat = 1) -> Rendered? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, videoSize.width > 1, videoSize.height > 1 else { return nil }
+    /// - Parameters:
+    ///   - secondaryStyle: nil leaves the secondary subtitle out. Otherwise a line without
+    ///     secondary text still gets the empty row, so the main subtitle doesn't jump up and
+    ///     down between lines that have one and lines that don't.
+    ///   - scale: pixels per point (1 for export, the screen's backing scale for preview).
+    public static func render(
+        text: String, style: SubtitleStyle,
+        secondaryText: String = "", secondaryStyle: SecondarySubtitleStyle? = nil,
+        videoSize: CGSize, scale: CGFloat = 1
+    ) -> Rendered? {
+        guard videoSize.width > 1, videoSize.height > 1 else { return nil }
+        // From top to bottom.
+        var blocks = [Block(text, style: style, videoSize: videoSize)]
+        if let secondaryStyle {
+            let textStyle = secondaryStyle.textStyle(main: style)
+            let secondary = Block(secondaryText, style: textStyle, videoSize: videoSize)
+                ?? Block("A", style: textStyle, videoSize: videoSize, isDrawn: false)
+            blocks.insert(secondary, at: secondaryStyle.placement == .below ? 1 : 0)
+        }
+        let stack = blocks.compactMap { $0 }
+        guard stack.contains(where: \.isDrawn) else { return nil }
 
-        let fill = style.attributedString(text, videoHeight: videoSize.height, outlinePass: false)
-        let maxWidth = videoSize.width * 0.9
-        let fillSetter = CTFramesetterCreateWithAttributedString(fill)
-        let textSize = CTFramesetterSuggestFrameSizeWithConstraints(
-            fillSetter, CFRange(location: 0, length: 0), nil,
-            CGSize(width: maxWidth, height: .greatestFiniteMagnitude), nil
-        )
-        // Room around the text for the outline and the shadow.
-        let fontSize = max(8, videoSize.height * style.fontScale)
-        let shadow = style.shadowMetrics
-        let pad = ceil(fontSize * (style.outlineScale + (shadow.map { $0.blur + $0.offset } ?? 0))) + 2
-        let width = ceil(textSize.width) + pad * 2
-        let height = ceil(textSize.height) + pad * 2
-
+        let pad = stack.map(\.pad).max() ?? 0
+        let width = (stack.map(\.size.width).max() ?? 0) + pad * 2
+        let height = stack.map(\.size.height).reduce(0, +) + pad * 2
         guard let context = CGContext(
             data: nil, width: Int(ceil(width * scale)), height: Int(ceil(height * scale)),
             bitsPerComponent: 8, bytesPerRow: 0,
@@ -322,27 +363,70 @@ public enum SubtitleRenderer {
         context.scaleBy(x: scale, y: scale)
         context.setLineJoin(.round)
 
-        let path = CGPath(rect: CGRect(x: pad, y: pad, width: ceil(textSize.width), height: ceil(textSize.height)), transform: nil)
-        if let shadow {
-            // One shadow for outline and fill together. Shadow sizes are in pixels, not points.
-            context.setShadow(
-                offset: CGSize(width: 0, height: -fontSize * shadow.offset * scale),
-                blur: fontSize * shadow.blur * scale,
-                color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: shadow.alpha)
-            )
-            context.beginTransparencyLayer(auxiliaryInfo: nil)
+        var top = height - pad
+        for block in stack {
+            top -= block.size.height
+            if block.isDrawn { block.draw(in: context, at: CGPoint(x: (width - block.size.width) / 2, y: top), scale: scale) }
         }
-        if style.outlineScale > 0 {
-            let outline = style.attributedString(text, videoHeight: videoSize.height, outlinePass: true)
-            let outlineSetter = CTFramesetterCreateWithAttributedString(outline)
-            CTFrameDraw(CTFramesetterCreateFrame(outlineSetter, CFRange(location: 0, length: 0), path, nil), context)
-        }
-        CTFrameDraw(CTFramesetterCreateFrame(fillSetter, CFRange(location: 0, length: 0), path, nil), context)
-        if shadow != nil { context.endTransparencyLayer() }
 
         guard let image = context.makeImage() else { return nil }
         let y = max(0, videoSize.height - height) * min(max(style.verticalPosition, 0), 1)
         return Rendered(image: image, frame: CGRect(x: (videoSize.width - width) / 2, y: y, width: width, height: height))
+    }
+
+    /// One subtitle, measured and ready to draw.
+    private struct Block {
+        let text: String
+        let style: SubtitleStyle
+        let videoHeight: CGFloat
+        let fontSize: CGFloat
+        /// Size of the text itself.
+        let size: CGSize
+        /// Room needed around the text for the outline and the shadow.
+        let pad: CGFloat
+        /// False for a block that only keeps its place.
+        let isDrawn: Bool
+        private let fill: CTFramesetter
+
+        /// nil when there is no text.
+        init?(_ text: String, style: SubtitleStyle, videoSize: CGSize, isDrawn: Bool = true) {
+            let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return nil }
+            self.text = text
+            self.style = style
+            self.isDrawn = isDrawn
+            videoHeight = videoSize.height
+            fill = CTFramesetterCreateWithAttributedString(style.attributedString(text, videoHeight: videoHeight, outlinePass: false))
+            let textSize = CTFramesetterSuggestFrameSizeWithConstraints(
+                fill, CFRange(location: 0, length: 0), nil,
+                CGSize(width: videoSize.width * 0.9, height: .greatestFiniteMagnitude), nil
+            )
+            size = CGSize(width: ceil(textSize.width), height: ceil(textSize.height))
+            fontSize = max(8, videoHeight * style.fontScale)
+            pad = ceil(fontSize * (style.outlineScale + (style.shadowMetrics.map { $0.blur + $0.offset } ?? 0))) + 2
+        }
+
+        func draw(in context: CGContext, at origin: CGPoint, scale: CGFloat) {
+            context.saveGState()
+            defer { context.restoreGState() }
+            let path = CGPath(rect: CGRect(origin: origin, size: size), transform: nil)
+            let shadow = style.shadowMetrics
+            if let shadow {
+                // One shadow for outline and fill together. Shadow sizes are in pixels, not points.
+                context.setShadow(
+                    offset: CGSize(width: 0, height: -fontSize * shadow.offset * scale),
+                    blur: fontSize * shadow.blur * scale,
+                    color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: shadow.alpha)
+                )
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+            }
+            if style.outlineScale > 0 {
+                let outline = CTFramesetterCreateWithAttributedString(style.attributedString(text, videoHeight: videoHeight, outlinePass: true))
+                CTFrameDraw(CTFramesetterCreateFrame(outline, CFRange(location: 0, length: 0), path, nil), context)
+            }
+            CTFrameDraw(CTFramesetterCreateFrame(fill, CFRange(location: 0, length: 0), path, nil), context)
+            if shadow != nil { context.endTransparencyLayer() }
+        }
     }
 }
 
@@ -459,9 +543,11 @@ public enum SubtitleBurner {
         info.format.map { VideoEncodingPlan(format: $0, info: info, options: options) }
     }
 
+    /// - Parameter secondaryStyle: nil leaves the lines' secondary subtitles out.
     public static func burn(
         lines: [SubtitleLine],
         style: SubtitleStyle,
+        secondaryStyle: SecondarySubtitleStyle? = nil,
         source: URL,
         destination: URL,
         options: VideoExportOptions = VideoExportOptions(),
@@ -489,7 +575,7 @@ public enum SubtitleBurner {
 
         // Composite the subtitle for each frame's time. Only the line on screen is rendered
         // (and cached), so memory stays flat however long the video is.
-        let overlay = OverlayProvider(lines: lines, style: style, duration: duration)
+        let overlay = OverlayProvider(lines: lines, style: style, secondaryStyle: secondaryStyle, duration: duration)
         let composition = try await AVMutableVideoComposition.videoComposition(with: asset) { request in
             var image = request.sourceImage
             // Fit the picture to the output size first, so the subtitle is drawn at full sharpness.
@@ -767,13 +853,15 @@ private final class Pump: @unchecked Sendable {
 private final class OverlayProvider: @unchecked Sendable {
     private let lines: [SubtitleLine]
     private let style: SubtitleStyle
+    private let secondaryStyle: SecondarySubtitleStyle?
     private let lock = NSLock()
     private var cachedID: SubtitleLine.ID?
     private var cachedImage: CIImage?
 
-    init(lines: [SubtitleLine], style: SubtitleStyle, duration: Double) {
+    init(lines: [SubtitleLine], style: SubtitleStyle, secondaryStyle: SecondarySubtitleStyle?, duration: Double) {
         self.lines = lines.filter { $0.end > $0.start && $0.start < duration }.sorted { $0.start < $1.start }
         self.style = style
+        self.secondaryStyle = secondaryStyle
     }
 
     func image(at time: Double, videoSize: CGSize) -> CIImage? {
@@ -783,7 +871,10 @@ private final class OverlayProvider: @unchecked Sendable {
         defer { lock.unlock() }
         if cachedID == line.id { return cachedImage }
         cachedID = line.id
-        cachedImage = SubtitleRenderer.render(text: line.text, style: style, videoSize: videoSize).map { rendered in
+        cachedImage = SubtitleRenderer.render(
+            text: line.text, style: style,
+            secondaryText: line.secondaryText, secondaryStyle: secondaryStyle, videoSize: videoSize
+        ).map { rendered in
             CIImage(cgImage: rendered.image)
                 .transformed(by: CGAffineTransform(
                     scaleX: rendered.frame.width / CGFloat(rendered.image.width),

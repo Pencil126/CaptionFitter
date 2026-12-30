@@ -17,6 +17,7 @@ A macOS app that aligns a transcript to the voice in a video and turns it into s
 - **Transcript sources**: paste a transcript, transcribe automatically (the model listens when you have no transcript), or search for lyrics (LRCLIB)
 - **Selectable language** to improve recognition accuracy
 - **Preview and subtitle editor**: edit text, adjust timing, split and merge lines, shift everything at once, with undo support
+- **Secondary subtitles and translation**: give each line a translation and edit it line by line; translate on your Mac, or paste a translation from another AI
 - **Export**: an SRT subtitle file, a new video with the subtitles burned in, or both
 - **Model management**: download and delete on-device speech models, and choose which one to use
 - **English and Traditional Chinese interface**: follows your Mac's language; any other language shows English. To pick one for this app only, go to System Settings › General › Language & Region › Applications
@@ -51,7 +52,7 @@ Before first use, open Settings (⌘,) and download a speech model.
 ## Project structure
 
 - `App/`: the SwiftUI interface
-- `Packages/CaptionFitterCore/`: the core logic (alignment, transcript line breaking, lyrics search, model management, SRT, burn-in export). Its only third-party dependency is [WhisperKit](https://github.com/argmaxinc/WhisperKit)
+- `Packages/CaptionFitterCore/`: the core logic (alignment, transcript line breaking, lyrics search, translation, model management, SRT, burn-in export). Its only third-party dependency is [WhisperKit](https://github.com/argmaxinc/WhisperKit)
 
 ## Testing
 
@@ -65,9 +66,20 @@ The core package includes a command-line tool for testing without opening the ap
 cd Packages/CaptionFitterCore && swift run captionfitter-cli
 ```
 
+## Secondary subtitles and translation
+
+Click Secondary Subtitles above the subtitle list to give every line a second text, shown together with the main subtitle. You can type and edit it right in the list.
+
+Translate… translates all subtitles at once, in one of two ways:
+
+- **On This Mac**: Apple Intelligence, which is part of macOS, translates on your Mac, and nothing is uploaded. The result is a first draft, so check every line. Turn on Apple Intelligence in System Settings first.
+- **Paste a Translation**: paste the prompt the app prepares into ChatGPT, Claude, Gemini or another AI, then paste its answer back. This is usually more accurate and more natural than translating on your Mac. You can also paste a translation you already have, such as text with the original and the translation side by side, or the contents of an SRT file.
+
+With Paste a Translation, the app never sends your subtitles to any service itself, but what you paste there is processed by that service.
+
 ## Export
 
-After aligning and reviewing the subtitles, click Export (⌘E) in the toolbar and choose an SRT subtitle file, a video with subtitles, or both. Lines marked as not found in the audio (red dot) and lines with no text are not exported.
+After aligning and reviewing the subtitles, click Export (⌘E) in the toolbar and choose an SRT subtitle file, a video with subtitles, or both. When there are secondary subtitles, you can export both subtitles or just one of them. Lines marked as not found in the audio (red dot) and lines with no text are not exported.
 
 ### SRT subtitle file
 
@@ -85,6 +97,8 @@ First subtitle line
 Second subtitle line
 ```
 
+With both main and secondary subtitles, each subtitle has two rows of text. The app doesn't save subtitles, so such a file is a way to keep a translation: after aligning the same transcript again, paste its contents under Paste a Translation.
+
 ### Video with burned-in subtitles
 
 The subtitles are drawn directly onto the picture and saved as a new video file. The default file name is `<original name>-subtitled.mp4` (`<original name>-字幕.mp4` in the Chinese interface); a `.mov` original, or a ProRes one, is saved as `.mov`.
@@ -93,4 +107,4 @@ The video keeps the original's format wherever macOS can write it: the same code
 
 When exporting, you can choose the quality (original, 1080p, 720p, 480p) and frame rate (original, 60, 30 fps). Only options lower than the original video are listed; export never upscales the picture or interpolates frames. An HDR video can also be converted to SDR.
 
-The subtitle font, size, text and outline colors, shadow, and vertical position can be set under Subtitle Style. What the preview shows is what gets exported. Burned-in subtitles cannot be turned off or edited afterward; to change them, go back to the app and export again. This option is not available for audio-only files.
+The subtitle font, size, text and outline colors, shadow, and vertical position can be set under Subtitle Style. Secondary subtitles have a style of their own and go above or below the main ones. What the preview shows is what gets exported. Burned-in subtitles cannot be turned off or edited afterward; to change them, go back to the app and export again. This option is not available for audio-only files.

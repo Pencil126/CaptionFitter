@@ -1,7 +1,7 @@
 ---
 title: Subtitle style
 description: Set the font, size, colors, shadow, and position of subtitles; the preview matches the export.
-order: 4
+order: 5
 ---
 
 Click **Subtitle Style** in the toolbar to change how subtitles look. Changes show up in the preview right away, and your settings are remembered for next time.
@@ -22,6 +22,14 @@ Click **Subtitle Style** in the toolbar to change how subtitles look. Changes sh
 **Restore Defaults** returns every setting to its original value.
 
 The outline width starts at 0%, so the outline color has no effect until you raise it.
+
+## Style of secondary subtitles
+
+While **Secondary Subtitles** is on, you can switch between **Main Subtitles** and **Secondary Subtitles** at the top of the panel.
+
+Secondary subtitles start out with the style of the main ones at 70% of their size, and follow them when they change. Once you change how the secondary subtitles look, they use their own settings; their size can go down to 2%. **Restore Defaults** makes them follow the main ones again.
+
+Instead of a position they have a **Placement**: **Below Main** or **Above Main**. Changing the position of the main subtitles moves both.
 
 ## The preview matches the export
 

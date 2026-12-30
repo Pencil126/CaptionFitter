@@ -1,7 +1,7 @@
 ---
 title: Export
 description: Save an SRT subtitle file, a video with subtitles, or both.
-order: 5
+order: 6
 ---
 
 When you have reviewed the subtitles, click **Export** in the toolbar, or choose File › **Export…** (⌘E).
@@ -15,6 +15,12 @@ Under **Content**, choose:
 - **Both**
 
 For an audio file, only an SRT subtitle file can be exported.
+
+When there are secondary subtitles, **Subtitles** lets you choose which ones to export, for the SRT file and the video alike:
+
+- **Main and secondary**: each subtitle in the SRT file has two rows of text, in the order set under **Subtitle Style**.
+- **Main only**
+- **Secondary only**: in a video, the secondary subtitles take the style and position of the main ones.
 
 ## Video format and quality
 
@@ -32,7 +38,7 @@ Only options lower than the original video are listed. Export never upscales the
 
 ## Save the files
 
-Click **Export…**. A save dialog opens for each file: **Save SRT Subtitle File**, then **Save Video with Subtitles**. The first dialog opens in the original file's folder. The SRT file is named after the original, and the video gets `-subtitled` added to the name. The video is saved as `.mov` when the original is a `.mov` file or ProRes, and as `.mp4` otherwise. If you cancel a dialog, nothing is written. The exported video can't replace the original.
+Click **Export…**. A save dialog opens for each file: **Save SRT Subtitle File**, then **Save Video with Subtitles**. The first dialog opens in the original file's folder. The SRT file is named after the original, and the video gets `-subtitled` added to the name. When you export only the secondary subtitles, both get `-secondary` instead. The video is saved as `.mov` when the original is a `.mov` file or ProRes, and as `.mp4` otherwise. If you cancel a dialog, nothing is written. The exported video can't replace the original.
 
 The progress of a video export appears at the bottom of the left panel; click **Cancel** to stop it. When the export finishes, the file is shown in Finder.
 
@@ -43,6 +49,6 @@ Subtitles in an exported video are part of the picture and can't be turned off o
 These lines are left out of both the SRT file and the video:
 
 - Lines marked **Not found** (red dot) that still have no time
-- Lines with no text
+- Lines with no text, or without a secondary subtitle when you export only those
 
 To include a not-found line, give it a start and end time in the editor first.

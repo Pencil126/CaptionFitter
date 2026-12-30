@@ -15,7 +15,7 @@ CaptionFitter 是原生 Swift／SwiftUI 的 macOS App：把使用者提供的逐
 - **不用 XcodeGen、Tuist 等專案產生工具**，直接維護 `CaptionFitter.xcodeproj`。
 - **介面用詞是「逐字稿」與「字幕」**，不要寫「文稿」。「歌詞」只出現在「搜尋歌詞」這個來源選項，其他地方不強調歌曲。
 - **介面有英文與繁體中文，跟隨系統語言**。英文是原文（開發語言），繁體中文是翻譯；系統語言兩者都不是時顯示英文。不加 App 內的語言選單，使用者可在系統設定中為單一 App 指定語言。
-- **使用者提供的逐字稿不做簡轉繁**，照原樣使用。自動辨識出來的文字則在語系為繁體中文時轉成繁體。
+- **使用者提供的逐字稿與貼上的翻譯不做簡轉繁**，照原樣使用。自動辨識出來的文字則在語系為繁體中文時轉成繁體。
 - **Repo 是公開的**。不要提交影音檔、字幕檔、歌詞、模型檔，也不要把個人路徑、帳號或金鑰寫進程式或文件。`.gitignore` 已排除常見的副檔名。
 
 ## 協作方式
@@ -31,12 +31,12 @@ CaptionFitter 是原生 Swift／SwiftUI 的 macOS App：把使用者提供的逐
 ```
 App/                        SwiftUI 介面（Xcode 的資料夾同步群組）
   Models/                   AppModel（主視窗狀態）、ModelManager、Updater、FontCatalog、AlignmentLog、CoreMessages
-  Views/                    各面板、設定、輸出視窗、字型清單、播放快捷鍵
+  Views/                    各面板、設定、輸出與翻譯視窗、字型清單、播放快捷鍵
   Localizable.xcstrings     字串目錄：英文原文與繁體中文翻譯
 Packages/CaptionFitterCore/ 核心邏輯的 Swift Package，不依賴介面
   Sources/CaptionFitterCore/
   Sources/captionfitter-cli/ 命令列工具，用來不開 App 測試核心
-  Tests/CaptionFitterCoreTests/CoreTests.swift
+  Tests/CaptionFitterCoreTests/ CoreTests、TranslationTests（提示詞與配對）、OnDeviceTranslatorTests（用假的模型）
 Config/Info.plist           Sparkle 的設定（更新來源、公鑰、預設偏好），與自動產生的 Info.plist 合併
 CaptionFitter.xcodeproj
 website/                    介紹網站（Nuxt + Tailwind CSS），部署到 Cloudflare Workers
@@ -57,8 +57,12 @@ website/                    介紹網站（Nuxt + Tailwind CSS），部署到 Cl
 | `CrossCheck.swift` | 交叉檢查：用自由聽寫的結果找出「逐字稿以外的講話」，並判斷每段的起始行 |
 | `Aligner.swift` | `WhisperRecognizer`（模型載入、自由聽寫）、`CaptionBuilder`、`Alignment` |
 | `SequenceAligner.swift` | 先聽寫再比對文字的舊做法，自動轉錄仍在使用 |
-| `SubtitleDocument.swift` | 字幕行模型、`LineConfidence`、編輯操作 |
-| `SubtitleBurner.swift` | `SubtitleStyle`、字幕繪製、影片輸出、`FontFaces` |
+| `SubtitleDocument.swift` | 字幕行模型（主字幕 `text`、副字幕 `secondaryText`，共用時間）、`LineConfidence`、編輯操作 |
+| `SubtitleBurner.swift` | `SubtitleStyle`、`SecondarySubtitleStyle`、字幕繪製、影片輸出、`FontFaces` |
+| `TranslationPrompt.swift` | `TranslationRequest`：要翻譯的行、給其他 AI 的提示詞、相同句子共用翻譯 |
+| `TranslationParser.swift` | 把貼上的翻譯配對到字幕行；分不出來時回傳 `unplaced`，不猜測 |
+| `BilingualPage.swift` | 原文與翻譯並列的頁面：把各列分成「幾行原文，接著同樣行數的翻譯」，取最合理的分法 |
+| `OnDeviceTranslator.swift` | 用系統內建的模型（`FoundationModels`）翻譯 |
 | `ModelStore.swift` | 模型清單、下載、刪除 |
 
 `LineConfidence` 的意思：`good` 對上、`partial` 待檢查、`interpolated` 聲音中找不到（沒有時間，不顯示也不輸出）、`transcribed` 自動辨識（不在逐字稿中）、`manual` 使用者改過或標記為已檢查。
@@ -104,7 +108,7 @@ cd website && npm ci && npm run format && npm run check-locales && npm run gener
 cd Packages/CaptionFitterCore && swift run -c release captionfitter-cli
 ```
 
-不帶參數會印出用法。常用的環境變數：
+不帶參數會印出用法。`translate` 可以不開 App 測試翻譯：預設用本機翻譯，`--print-prompt` 印出給其他 AI 的提示詞，`--answer <檔案>` 讀入它的回覆。常用的環境變數：
 
 - `CAPTIONFITTER_MODELS`：模型資料夾。App 在沙盒中，模型存在它自己的容器 `~/Library/Containers/<bundle id>/Data/Library/Application Support/CaptionFitter/Models`，要讓命令列使用同一份模型就指到這裡。
 - `CAPTIONFITTER_DEBUG=1`：印出自由聽寫的每一句、信心值與偵測到的區段。
@@ -117,9 +121,14 @@ cd Packages/CaptionFitterCore && swift run -c release captionfitter-cli
 - **`CrossCheck` 的門檻是依單一支現場演唱影片調出來的**，偵測偶爾會漏抓或邊界偏移。調整門檻前先收集多次執行的紀錄再離線評估，不要憑感覺改數字。
 - **自由聽寫不重試（`retries: 0`）是刻意的**。重試會用隨機取樣，使唱歌的誤聽也得到高信心值，造成誤判。
 - **已知未解的問題**：專案擁有者回報「開啟 App 後第一次對齊常偵測不到講話」，目前無法重現。App 會把每次對齊寫成診斷紀錄，放在容器的 `Library/Logs/CaptionFitter/`（只留最近 30 筆，內含逐字稿，只在本機讀取）。對方回報失效時先讀這些紀錄。
+- **本機翻譯一次只請模型翻一行，不要改成一次輸出整份編號清單**。清單會把同一句話的幾行併在一起，之後的翻譯全部錯位。先用英文重述整段、再逐行翻譯，也是比較過幾種做法後的選擇，日文的差別最明顯。改提示詞時用命令列跑多種語言，歌曲與講話都要測，逐行看結果；自動測試用的是假的模型，通過不代表翻得好。
+- **本機翻譯要用 `.permissiveContentTransformations`**。預設的防護機制會拒絕翻譯無害但悲傷或激烈的句子。
+- **本機翻譯只在 macOS 27.3 上測過**。macOS 26 的模型不同，可處理的長度只有一半（4,096 個 token），錯誤型別也不同，`translationError(for:)` 兩種都要處理。
+- **App 不連線到翻譯服務**。翻譯只有系統內建的模型，以及由使用者自己複製貼上兩種方式，README 與網站的隱私說明以此為前提。
+- **換掉整份字幕時要帶過副字幕**。重新對齊會產生新的行，`carryOverSecondaryText(from:)` 依文字找回原本的副字幕；新增會取代 `document` 的功能時沿用這個做法。
 - **介面無法自動驗證**。能編譯不等於畫面正確；排版、快捷鍵、浮動面板的行為都要請對方實際操作確認，並在回報中寫明沒驗證過。
 - **播放快捷鍵不是選單快捷鍵**。方向鍵由 `PlaybackKeys` 攔截，編輯文字時必須放行，否則游標移動與選取會壞掉。新增不帶修飾鍵的快捷鍵時沿用這個做法。
-- **`SubtitleStyle` 會存進使用者設定**。新增欄位要在自訂的解碼中給預設值，否則舊設定會讀不回來；改預設值不會影響已存在的設定。
+- **`SubtitleStyle` 與 `SecondarySubtitleStyle` 會存進使用者設定**。新增欄位要在自訂的解碼中給預設值，否則舊設定會讀不回來；改預設值不會影響已存在的設定。
 - **預覽與輸出共用 `SubtitleRenderer`**，尺寸都是影片高度的比例。改字幕外觀時兩邊會一起變，這是刻意的。
 - **影片輸出不放大也不補格**。輸出選項只列出低於原始影片的畫質與幀率。
 - **App 在沙盒中**，只能讀寫使用者透過對話框或拖放選取的檔案；一次輸出多個檔案時每個都要各自詢問位置。
@@ -174,6 +183,11 @@ cd Packages/CaptionFitterCore && swift run -c release captionfitter-cli
 |---|---|
 | 逐字稿 | transcript |
 | 字幕 | subtitles |
+| 主字幕／副字幕 | main subtitles／secondary subtitles |
+| 翻譯 | translate（動作）、translation（內容） |
+| 本機翻譯 | on this Mac |
+| 貼上翻譯 | paste a translation |
+| 提示詞 | prompt |
 | 對齊 | align |
 | 語音模型 | speech model |
 | 自動轉錄 | transcribe automatically |

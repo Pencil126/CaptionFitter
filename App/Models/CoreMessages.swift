@@ -46,8 +46,30 @@ enum CoreMessages {
             switch error {
             case .badResponse(let code): return String(localized: "The lyrics database returned an error (HTTP \(code)).")
             }
+        case let error as OnDeviceTranslator.TranslationError:
+            switch error {
+            case .declined: return String(localized: "The model on this Mac declined to translate this text. Choose Paste a Translation instead.")
+            case .tooLong: return String(localized: "The subtitle lines are too long for the model on this Mac. Choose Paste a Translation instead.")
+            case .failed(let reason): return String(localized: "Can't translate the subtitles: \(reason)")
+            }
         default:
             return error.localizedDescription
+        }
+    }
+
+    /// Why the subtitles can't be translated on this Mac; nil when they can.
+    static func text(for availability: OnDeviceTranslator.Availability) -> String? {
+        switch availability {
+        case .available:
+            return nil
+        case .unsupportedDevice:
+            return String(localized: "This Mac doesn't support Apple Intelligence. Choose Paste a Translation instead.")
+        case .appleIntelligenceOff:
+            return String(localized: "Turn on Apple Intelligence in System Settings to translate on this Mac.")
+        case .modelNotReady:
+            return String(localized: "macOS is still preparing the Apple Intelligence model. Try again later, or choose Paste a Translation.")
+        case .unsupportedLanguage(let language):
+            return String(localized: "Apple Intelligence doesn't support \(languageName(language)). Choose Paste a Translation instead.")
         }
     }
 

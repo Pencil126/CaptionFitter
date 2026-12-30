@@ -44,6 +44,7 @@ If something looks wrong with the whole result, a warning appears in the left pa
 - **Merge** joins the selected line with the next one.
 - **Delete** removes the selected line. You can also press ⌫.
 - **Shift All** moves every subtitle earlier or later. Enter the number of seconds (negative is earlier) and click **Apply**.
+- **Secondary Subtitles** and **Translate…** give each line a second subtitle, such as its translation. See the Secondary subtitles and translation page.
 
 When the editor is narrow, these buttons show only their icons.
 

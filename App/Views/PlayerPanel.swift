@@ -20,7 +20,12 @@ struct PlayerPanel: View {
                             .font(.system(size: 56))
                             .foregroundStyle(.white.opacity(0.3))
                     }
-                    PlayerSurface(player: model.player, text: model.currentLine?.text ?? "", style: model.style)
+                    PlayerSurface(player: model.player, subtitle: PreviewSubtitle(
+                        text: model.currentLine?.text ?? "", style: model.style,
+                        secondaryText: model.currentLine?.secondaryText ?? "",
+                        // Without any secondary subtitles, a video is exported without room for them.
+                        secondaryStyle: model.showsSecondary && model.document.hasSecondaryText ? model.secondaryStyle : nil
+                    ))
                 }
             }
             .contentShape(Rectangle())
@@ -106,11 +111,19 @@ extension PlayerPanel {
     }
 }
 
+/// The subtitle to draw over the video.
+struct PreviewSubtitle {
+    var text = ""
+    var style = SubtitleStyle()
+    var secondaryText = ""
+    /// nil while secondary subtitles are hidden.
+    var secondaryStyle: SecondarySubtitleStyle?
+}
+
 /// Hosts the player layer and the subtitle image, drawn by the same renderer as the export.
 private struct PlayerSurface: NSViewRepresentable {
     let player: AVPlayer
-    let text: String
-    let style: SubtitleStyle
+    let subtitle: PreviewSubtitle
 
     func makeNSView(context: Context) -> PlayerSurfaceView {
         let view = PlayerSurfaceView()
@@ -119,15 +132,14 @@ private struct PlayerSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: PlayerSurfaceView, context: Context) {
-        view.update(text: text, style: style)
+        view.update(subtitle)
     }
 }
 
 final class PlayerSurfaceView: NSView {
     let playerLayer = AVPlayerLayer()
     private let subtitleHost = CALayer()
-    private var text = ""
-    private var style = SubtitleStyle()
+    private var subtitle = PreviewSubtitle()
     private var renderedKey = ""
 
     override init(frame: NSRect) {
@@ -156,9 +168,8 @@ final class PlayerSurfaceView: NSView {
         render()
     }
 
-    func update(text: String, style: SubtitleStyle) {
-        self.text = text
-        self.style = style
+    func update(_ subtitle: PreviewSubtitle) {
+        self.subtitle = subtitle
         render()
     }
 
@@ -166,7 +177,7 @@ final class PlayerSurfaceView: NSView {
         // Draw inside the displayed video frame; audio-only media uses the whole view.
         var frame = playerLayer.videoRect
         if frame.isEmpty || frame.width.isNaN || frame.isInfinite { frame = bounds }
-        let key = "\(text)|\(frame)|\(style)"
+        let key = "\(subtitle)|\(frame)"
         guard key != renderedKey else { return }
         renderedKey = key
 
@@ -175,7 +186,11 @@ final class PlayerSurfaceView: NSView {
         subtitleHost.frame = frame
         subtitleHost.sublayers?.forEach { $0.removeFromSuperlayer() }
         let scale = window?.backingScaleFactor ?? 2
-        if let rendered = SubtitleRenderer.render(text: text, style: style, videoSize: frame.size, scale: scale) {
+        if let rendered = SubtitleRenderer.render(
+            text: subtitle.text, style: subtitle.style,
+            secondaryText: subtitle.secondaryText, secondaryStyle: subtitle.secondaryStyle,
+            videoSize: frame.size, scale: scale
+        ) {
             let line = CALayer()
             line.contents = rendered.image
             line.contentsScale = scale
@@ -188,88 +203,136 @@ final class PlayerSurfaceView: NSView {
 
 /// Appearance controls shared by the preview and the burned-in export.
 struct StylePanel: View {
+    private enum Track { case main, secondary }
+
     @Environment(AppModel.self) private var model
     @State private var showFonts = false
+    @State private var chosenTrack = Track.main
 
     var body: some View {
         @Bindable var model = model
-        let faces = FontFaces.faces(ofFamily: model.style.fontName)
+        let faces = FontFaces.faces(ofFamily: style.wrappedValue.fontName)
 
-        Form {
-            LabeledContent("Font") {
-                Button {
-                    showFonts.toggle()
-                } label: {
-                    HStack {
-                        Text(FontCatalog.displayName(for: model.style.fontName))
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        VStack(spacing: 16) {
+            if model.showsSecondary {
+                Picker("Subtitles", selection: $chosenTrack) {
+                    Text("Main Subtitles").tag(Track.main)
+                    Text("Secondary Subtitles").tag(Track.secondary)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .brandTint()
+            }
+
+            Form {
+                LabeledContent("Font") {
+                    Button {
+                        showFonts.toggle()
+                    } label: {
+                        HStack {
+                            Text(FontCatalog.displayName(for: style.wrappedValue.fontName))
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
+                    .popover(isPresented: $showFonts, arrowEdge: .leading) {
+                        FontPicker(selection: style.fontName)
+                    }
                 }
-                .popover(isPresented: $showFonts, arrowEdge: .leading) {
-                    FontPicker(selection: $model.style.fontName)
+                // Only for fonts that come in more than one weight.
+                if faces.count > 1 {
+                    Picker("Weight", selection: face(among: faces)) {
+                        ForEach(faces) { Text(FontCatalog.weightLabel($0.styleName)).tag($0.postScriptName) }
+                    }
                 }
-            }
-            // Only for fonts that come in more than one weight.
-            if faces.count > 1 {
-                Picker("Weight", selection: face(among: faces)) {
-                    ForEach(faces) { Text(FontCatalog.weightLabel($0.styleName)).tag($0.postScriptName) }
+                LabeledContent("Size") {
+                    // Secondary subtitles start out smaller than the smallest main ones.
+                    slider(style.fontScale, in: (track == .main ? 0.03 : 0.02)...0.12, value: percent(style.wrappedValue.fontScale, digits: 1))
                 }
-            }
-            LabeledContent("Size") {
-                slider($model.style.fontScale, in: 0.03...0.12, value: percent(model.style.fontScale, digits: 1))
-            }
-            .help("Text height as a share of the picture height")
-            ColorPicker("Text Color", selection: color(\.textColor), supportsOpacity: false)
-            ColorPicker("Outline Color", selection: color(\.outlineColor), supportsOpacity: false)
-            LabeledContent("Outline Width") {
-                slider($model.style.outlineScale, in: 0...0.2, value: percent(model.style.outlineScale, digits: 0))
-            }
-            .help("Outline width as a share of the text size; 0% means no outline")
-            Picker("Shadow", selection: $model.style.shadow) {
-                Text("None", comment: "No shadow").tag(SubtitleStyle.Shadow.none)
-                Text("Soft", comment: "Shadow").tag(SubtitleStyle.Shadow.soft)
-                Text("Strong", comment: "Shadow").tag(SubtitleStyle.Shadow.strong)
-            }
-            .pickerStyle(.segmented)
-            .brandTint()
-            LabeledContent("Position") {
-                slider($model.style.verticalPosition, in: 0...1, value: percent(model.style.verticalPosition, digits: 0))
-            }
-            .help("Where subtitles sit in the picture: 0% is the bottom, 100% the top")
-            LabeledContent("") {
-                HStack(spacing: 6) {
-                    Button("Bottom") { model.style.verticalPosition = SubtitleStyle().verticalPosition }
-                    Button("Middle") { model.style.verticalPosition = 0.5 }
-                    Button("Top") { model.style.verticalPosition = 1 - SubtitleStyle().verticalPosition }
+                .help("Text height as a share of the picture height")
+                ColorPicker("Text Color", selection: color(\.textColor), supportsOpacity: false)
+                ColorPicker("Outline Color", selection: color(\.outlineColor), supportsOpacity: false)
+                LabeledContent("Outline Width") {
+                    slider(style.outlineScale, in: 0...0.2, value: percent(style.wrappedValue.outlineScale, digits: 0))
                 }
-                .controlSize(.small)
-            }
-            HStack {
-                Spacer()
-                Button("Restore Defaults") { model.style = SubtitleStyle() }
+                .help("Outline width as a share of the text size; 0% means no outline")
+                Picker("Shadow", selection: style.shadow) {
+                    Text("None", comment: "No shadow").tag(SubtitleStyle.Shadow.none)
+                    Text("Soft", comment: "Shadow").tag(SubtitleStyle.Shadow.soft)
+                    Text("Strong", comment: "Shadow").tag(SubtitleStyle.Shadow.strong)
+                }
+                .pickerStyle(.segmented)
+                .brandTint()
+                switch track {
+                case .main:
+                    LabeledContent("Position") {
+                        slider($model.style.verticalPosition, in: 0...1, value: percent(model.style.verticalPosition, digits: 0))
+                    }
+                    .help("Where subtitles sit in the picture: 0% is the bottom, 100% the top")
+                    LabeledContent("") {
+                        HStack(spacing: 6) {
+                            Button("Bottom") { model.style.verticalPosition = SubtitleStyle().verticalPosition }
+                            Button("Middle") { model.style.verticalPosition = 0.5 }
+                            Button("Top") { model.style.verticalPosition = 1 - SubtitleStyle().verticalPosition }
+                        }
+                        .controlSize(.small)
+                    }
+                case .secondary:
+                    Picker("Placement", selection: $model.secondaryStyle.placement) {
+                        Text("Below Main").tag(SecondarySubtitleStyle.Placement.below)
+                        Text("Above Main").tag(SecondarySubtitleStyle.Placement.above)
+                    }
+                    .pickerStyle(.segmented)
+                    .brandTint()
+                    .help("The position of the main subtitles moves both")
+                }
+                HStack {
+                    Spacer()
+                    Button("Restore Defaults") {
+                        switch track {
+                        case .main: model.style = SubtitleStyle()
+                        case .secondary: model.secondaryStyle = SecondarySubtitleStyle()
+                        }
+                    }
+                }
             }
         }
         .padding(16)
         .frame(width: 360)
     }
 
+    private var track: Track { model.showsSecondary ? chosenTrack : .main }
+
+    /// The style being edited. Secondary subtitles follow the main ones until changed here.
+    private var style: Binding<SubtitleStyle> {
+        switch track {
+        case .main:
+            return Binding(get: { model.style }, set: { model.style = $0 })
+        case .secondary:
+            return Binding(
+                get: { model.secondaryStyle.textStyle(main: model.style) },
+                set: { model.secondaryStyle.custom = $0 }
+            )
+        }
+    }
+
     /// The face in use, by PostScript name. Choosing one also records its weight, so the
     /// closest weight carries over when the font is changed.
     private func face(among faces: [FontFaces.Face]) -> Binding<String> {
-        Binding(
+        let style = style
+        return Binding(
             get: {
-                let style = model.style
+                let style = style.wrappedValue
                 return FontFaces.resolve(family: style.fontName, weight: style.fontWeight, face: style.fontFace)?.postScriptName ?? ""
             },
             set: { name in
                 guard let face = faces.first(where: { $0.postScriptName == name }) else { return }
-                model.style.fontFace = face.postScriptName
-                model.style.fontWeight = face.weight
+                style.wrappedValue.fontFace = face.postScriptName
+                style.wrappedValue.fontWeight = face.weight
             }
         )
     }
@@ -291,14 +354,15 @@ struct StylePanel: View {
     }
 
     private func color(_ keyPath: WritableKeyPath<SubtitleStyle, RGBAColor>) -> Binding<Color> {
-        Binding(
+        let style = style
+        return Binding(
             get: {
-                let value = model.style[keyPath: keyPath]
+                let value = style.wrappedValue[keyPath: keyPath]
                 return Color(.sRGB, red: value.red, green: value.green, blue: value.blue, opacity: value.alpha)
             },
             set: { newValue in
                 guard let converted = NSColor(newValue).usingColorSpace(.sRGB) else { return }
-                model.style[keyPath: keyPath] = RGBAColor(
+                style.wrappedValue[keyPath: keyPath] = RGBAColor(
                     red: converted.redComponent, green: converted.greenComponent, blue: converted.blueComponent
                 )
             }

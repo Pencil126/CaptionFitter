@@ -18,8 +18,11 @@ public enum LyricsCleaner {
         let lines = isLRC(text) ? parseLRC(text).map(\.text) : text.components(separatedBy: .newlines)
         return lines
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !isCredit($0) && !isSectionMarker($0) }
+            .filter { !$0.isEmpty && !isLabel($0) }
     }
+
+    /// A credit or a section marker, which isn't sung.
+    static func isLabel(_ line: String) -> Bool { isCredit(line) || isSectionMarker(line) }
 
     /// Parses LRC, expanding lines that carry several time tags (repeated choruses)
     /// into one entry per tag and sorting everything by time.

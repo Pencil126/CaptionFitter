@@ -145,10 +145,55 @@ public enum ScriptSegmenter {
         return lines
     }
 
-    private static func join(_ a: String, _ b: String) -> String {
-        guard !a.isEmpty else { return b }
-        let needsSpace = (a.last?.isASCII ?? false) && (b.first?.isASCII ?? false)
-        return a + (needsSpace ? " " : "") + b
+    /// Puts two pieces of text together, with a space unless either side is written without them.
+    static func join(_ a: String, _ b: String) -> String {
+        guard !a.isEmpty, !b.isEmpty else { return a + b }
+        // Curly quotes and ellipses say nothing, because Chinese and English both use them.
+        let neighbours = [a.last { !sharedMarks.contains($0) }, b.first { !sharedMarks.contains($0) }]
+        return a + (neighbours.contains { $0.map(isWrittenWithoutSpaces) ?? false } ? "" : " ") + b
+    }
+
+    private static let sharedMarks: Set<Character> = ["“", "”", "‘", "’", "…"]
+
+    /// Chinese and Japanese characters with their punctuation, and the em dash. Korean does use spaces.
+    private static func isWrittenWithoutSpaces(_ character: Character) -> Bool {
+        guard let scalar = character.unicodeScalars.first else { return false }
+        switch scalar.value {
+        case 0x2014, 0x2E80...0x312F, 0x31A0...0x31FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF,
+             0xFE30...0xFE4F, 0xFF00...0xFF9F, 0x20000...0x3FFFF:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Cuts `text` in two near `fraction` of its length. Prefers a space or punctuation close
+    /// by, then the nearest end of a word.
+    static func cut(_ text: String, near fraction: Double) -> (String, String) {
+        let characters = Array(text.trimmingCharacters(in: .whitespaces))
+        guard characters.count >= 2 else { return (String(characters), "") }
+        let target = Double(characters.count) * min(max(fraction, 0), 1)
+        func nearest(_ offsets: [Int]) -> Int? {
+            offsets.filter { $0 > 0 && $0 < characters.count }.min { abs(Double($0) - target) < abs(Double($1) - target) }
+        }
+
+        let pauses = characters.indices.filter {
+            characters[$0].isWhitespace || clauseBreaks.contains(characters[$0]) || sentenceEnders.contains(characters[$0])
+        }.map { $0 + 1 }
+        var offset = nearest(pauses)
+        if offset.map({ abs(Double($0) - target) > Double(characters.count) / 4 }) ?? true {
+            let trimmed = String(characters)
+            let tokenizer = NLTokenizer(unit: .word)
+            tokenizer.string = trimmed
+            let wordEnds = tokenizer.tokens(for: trimmed.startIndex..<trimmed.endIndex)
+                .map { trimmed.distance(from: trimmed.startIndex, to: $0.upperBound) }
+            offset = nearest(wordEnds) ?? Int(target.rounded())
+        }
+        let cut = min(max(offset ?? characters.count / 2, 1), characters.count - 1)
+        return (
+            String(characters[..<cut]).trimmingCharacters(in: .whitespaces),
+            String(characters[cut...]).trimmingCharacters(in: .whitespaces)
+        )
     }
 
     private static let trailingToTrim: Set<Character> = ["，", "。", "、", "；", ",", ";", "：", ":"]
